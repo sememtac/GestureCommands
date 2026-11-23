@@ -5,14 +5,14 @@ RESTRICTED_FUNCTIONS_SCOPE, DIRECT_MACRO_CONDITIONAL_NAMES and ENV.* in Restrict
 rtable functions and table namespace in RestrictedExecution.lua, and the frame handle methods (HANDLE:*) in
 RestrictedFrames.lua. Run after updating the UI source clone:
 
-    python -I tests/tools/gen_restricted_env.py F:/Projects/wow-ui-source-forever
+    python -I tests/tools/gen_restricted_env.py F:/Projects/WoW/wow-ui-source-forever
 """
 import os
 import re
 import subprocess
 import sys
 
-clone = sys.argv[1] if len(sys.argv) > 1 else "F:/Projects/wow-ui-source-forever"
+clone = sys.argv[1] if len(sys.argv) > 1 else "F:/Projects/WoW/wow-ui-source-forever"
 src = os.path.join(clone, "Interface", "AddOns", "Blizzard_RestrictedAddOnEnvironment")
 env_lua = open(os.path.join(src, "RestrictedEnvironment.lua"), encoding="utf-8").read()
 exec_lua = open(os.path.join(src, "RestrictedExecution.lua"), encoding="utf-8").read()
