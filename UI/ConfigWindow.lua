@@ -1,15 +1,17 @@
--- Gesture Commands: setup window. A list of gestures on the left; on the right, the selected gesture's name
+-- Gesture Commands: setup window. A scrolling list of gestures on the left; on the right, the selected gesture's name
 -- and icon (also shown on the crossbar) and three slots: Tap, Hold, Long hold. Click a slot to choose a spell,
 -- item, mount or macro for it, or drag one onto it; right-click clears it. On the crossbar a gesture is its
 -- Tap action: Bind (controller) puts that on the button pressed next; with a mouse, drag it to a slot.
 -- Editing is locked in combat because the secure configuration can only change out of combat.
 --
--- Controller: the window joins Blizzard's gamepad UI like its own panels (LT / RT, View, A, B), or uses
--- our own D-pad navigation with `/gestures padnav own`; see UI/Navigation.lua.
+-- Controller: the window joins Blizzard's gamepad UI like its own panels (LT / RT, View, A, B, the right stick
+-- scrolls the list), or uses our own D-pad navigation with `/gestures padnav own`; see UI/Navigation.lua.
 
 local _, ns = ...;
 
-local MAX_ROWS = 10;
+local ROW_HEIGHT = 30;
+local VISIBLE_ROWS = 10;
+local LIST_WIDTH = 222; -- Blizzard's scroll bar goes to the right of it
 local SLOT_SIZE = 40;
 local SLOT_HINTS = {
 	trigger = "What a tap does, and what you put on the crossbar: a spell, item, toy, mount or macro.",
@@ -18,8 +20,10 @@ local SLOT_HINTS = {
 };
 
 local selected = nil;
-local frame, rows, slots, statusText, enableCheck, holdText, hold2Text;
+local frame, list, rows, slots, statusText, enableCheck, holdSlider, longSlider;
+local refreshing = false; -- Refresh is showing the settings: slider moves aren't changes
 local navControls = {};
+local CreateGestureRow; -- below
 
 -------------------------------------------------------------------------------
 -- Refresh
@@ -35,6 +39,9 @@ local function Refresh()
 		selected = #gestures > 0 and #gestures or nil;
 	end
 
+	for index = #rows + 1, #gestures do
+		rows[index] = CreateGestureRow(index);
+	end
 	for index, row in ipairs(rows) do
 		local gesture = gestures[index];
 		if gesture then
@@ -50,8 +57,14 @@ local function Refresh()
 			row:Hide();
 		end
 	end
-	frame.TooMany:SetShown(#gestures >= MAX_ROWS);
-	frame.New:SetEnabled(#gestures < MAX_ROWS);
+	-- The list scrolls once there are more gestures than it shows.
+	local child = list:GetScrollChild();
+	child:SetHeight(math.max(#gestures, 1) * ROW_HEIGHT);
+	list:UpdateScrollChildRect();
+	local maxOffset = math.max(0, child:GetHeight() - list:GetHeight());
+	if list:GetVerticalScroll() > maxOffset then
+		list:SetVerticalScroll(maxOffset);
+	end
 
 	local gesture = selected and gestures[selected];
 	local editor = frame.Editor;
@@ -75,8 +88,14 @@ local function Refresh()
 	editor.Delete:SetEnabled(gesture ~= nil);
 
 	enableCheck:SetChecked(db.enabled ~= false);
-	holdText:SetText(("Hold: %d ticks (~%.1f s)"):format(ns.GetHoldTicks(), ns.GetHoldTicks() * 0.2));
-	hold2Text:SetText(("Long hold: %d ticks (~%.1f s)"):format(ns.GetHold2Ticks(), ns.GetHold2Ticks() * 0.2));
+	-- The long hold starts at least 2 ticks after the hold. Locked in combat.
+	refreshing = true;
+	holdSlider:SetValue(ns.GetHoldTicks());
+	longSlider.Slider:SetMinMaxValues(ns.GetHoldTicks() + 2, ns.MAX_HOLD2_TICKS);
+	longSlider:SetValue(ns.GetHold2Ticks());
+	refreshing = false;
+	holdSlider:SetEnabled(not InCombatLockdown());
+	longSlider:SetEnabled(not InCombatLockdown());
 
 	local status;
 	if InCombatLockdown() then
@@ -102,6 +121,31 @@ local function Refresh()
 	ns.Nav.Refresh(frame);
 end
 ns.OnPublished = Refresh;
+
+-- Scrolls the list so a gesture's row shows: just into view, or to the middle (as SmartNavigation does for
+-- the row its cursor moves to).
+local function ScrollToRow(index, center)
+	local viewHeight = list:GetHeight();
+	local maxOffset = math.max(0, list:GetScrollChild():GetHeight() - viewHeight);
+	local top = (index - 1) * ROW_HEIGHT;
+	local offset = list:GetVerticalScroll();
+	if center then
+		offset = top + (ROW_HEIGHT - viewHeight) / 2;
+	elseif top < offset then
+		offset = top;
+	elseif top + ROW_HEIGHT > offset + viewHeight then
+		offset = top + ROW_HEIGHT - viewHeight;
+	end
+	list:SetVerticalScroll(math.min(math.max(offset, 0), maxOffset));
+end
+
+local function SelectGesture(index)
+	selected = index;
+	Refresh();
+	if selected then
+		ScrollToRow(selected);
+	end
+end
 
 local function CanEdit()
 	if InCombatLockdown() then
@@ -235,36 +279,47 @@ local function CreateSlot(parent, mode, y)
 	return slot;
 end
 
--- "Hold: n ticks" text with -/+ buttons, at a fixed height above the frame's bottom edge.
-local function CreateTicksControl(parent, bottom, apply)
+-- A hold length: Blizzard's slider with < > arrows, as in Options, at a fixed height above the frame's
+-- bottom edge. Its value is in secure ticks - steps of about 0.2 s, the finest the gesture engine can time
+-- (it counts the state driver's 0.2 s updates; secure code has no clock) - shown in seconds. A controller
+-- steps it with the arrows.
+local function CreateHoldSlider(parent, bottom, key, label, tooltip)
 	local text = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall");
 	text:SetPoint("BOTTOMLEFT", 262, bottom + 4);
-	local minus = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate");
-	minus:SetSize(24, 20);
-	minus:SetText("-");
-	minus:SetPoint("BOTTOMLEFT", 460, bottom);
-	local plus = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate");
-	plus:SetSize(24, 20);
-	plus:SetText("+");
-	plus:SetPoint("LEFT", minus, "RIGHT", 4, 0);
-	minus:SetScript("OnClick", function() apply(-1); end);
-	plus:SetScript("OnClick", function() apply(1); end);
-	table.insert(navControls, minus);
-	table.insert(navControls, plus);
-	return text;
-end
-
-local function AdjustTicks(key, delta)
-	if not CanEdit() then
-		return;
-	end
-	local db = ns.DB();
-	if key == "holdTicks" then
-		db.holdTicks = math.min(6, math.max(2, ns.GetHoldTicks() + delta));
-	else
-		db.hold2Ticks = math.min(12, math.max(ns.GetHoldTicks() + 2, ns.GetHold2Ticks() + delta));
-	end
-	ns.Publish();
+	text:SetText(label);
+	local slider = CreateFrame("Frame", nil, parent, "MinimalSliderWithSteppersTemplate");
+	slider:SetSize(170, 20);
+	slider:SetPoint("BOTTOMLEFT", 330, bottom);
+	local min = key == "holdTicks" and ns.MIN_HOLD_TICKS or ns.MIN_HOLD_TICKS + 2;
+	local max = key == "holdTicks" and ns.MAX_HOLD_TICKS or ns.MAX_HOLD2_TICKS;
+	slider:Init(min, min, max, max - min, { [MinimalSliderWithSteppersMixin.Label.Right] = function(ticks)
+		return ("~%.1f s"):format(ticks * 0.2);
+	end });
+	slider:RegisterCallback(MinimalSliderWithSteppersMixin.Event.OnValueChanged, function(_, ticks)
+		ticks = math.floor(ticks + 0.5);
+		local current = key == "holdTicks" and ns.GetHoldTicks() or ns.GetHold2Ticks();
+		if refreshing or ticks == current then
+			return;
+		end
+		if CanEdit() then
+			ns.DB()[key] = ticks;
+			ns.Publish();
+		else
+			Refresh();
+		end
+	end, slider);
+	-- (hooked: the template's own hover look stays)
+	slider.Slider:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT");
+		GameTooltip:SetText(label);
+		GameTooltip:AddLine(tooltip, 1, 1, 1, true);
+		GameTooltip:AddLine("In steps of about 0.2 s, the finest the game lets combat-safe code time; a hold can arm up to 0.2 s sooner than shown.", 0.6, 0.6, 0.6, true);
+		GameTooltip:Show();
+	end);
+	slider.Slider:HookScript("OnLeave", GameTooltip_Hide);
+	table.insert(navControls, slider.Back);
+	table.insert(navControls, slider.Forward);
+	return slider;
 end
 
 -------------------------------------------------------------------------------
@@ -324,6 +379,58 @@ local function CreateEditorHeader(editor)
 	header.Bind:SetScript("OnLeave", GameTooltip_Hide);
 end
 
+-- A row of the gesture list: the gesture at that place in the list.
+function CreateGestureRow(index)
+	local row = CreateFrame("Button", nil, list:GetScrollChild());
+	row.listIndex = index;
+	row:SetSize(LIST_WIDTH, 28);
+	row:SetPoint("TOPLEFT", 0, -(index - 1) * ROW_HEIGHT);
+	row.Icon = row:CreateTexture(nil, "ARTWORK");
+	row.Icon:SetSize(24, 24);
+	row.Icon:SetPoint("LEFT", 2, 0);
+	-- Name, and the Hold / Long hold actions below it.
+	row.Text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall");
+	row.Text:SetPoint("TOPLEFT", row.Icon, "TOPRIGHT", 6, 0);
+	row.Text:SetPoint("RIGHT", -16, 0);
+	row.Text:SetJustifyH("LEFT");
+	row.Text:SetWordWrap(false);
+	row.Detail = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall");
+	row.Detail:SetPoint("BOTTOMLEFT", row.Icon, "BOTTOMRIGHT", 6, 0);
+	row.Detail:SetPoint("RIGHT", -16, 0);
+	row.Detail:SetJustifyH("LEFT");
+	row.Detail:SetWordWrap(false);
+	row.Selected = row:CreateTexture(nil, "BACKGROUND");
+	row.Selected:SetAllPoints();
+	row.Selected:SetColorTexture(1, 0.82, 0, 0.18);
+	row.Conflict = row:CreateFontString(nil, "OVERLAY", "GameFontRedSmall");
+	row.Conflict:SetPoint("RIGHT", -2, 0);
+	row.Conflict:SetText("!");
+	row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD");
+	-- Selecting another gesture closes the picker, which edits the selected one.
+	row:SetScript("OnClick", function()
+		ns.ClosePicker();
+		selected = index;
+		Refresh();
+	end);
+	row:RegisterForDrag("LeftButton");
+	row:SetScript("OnDragStart", function()
+		ns.ClosePicker();
+		selected = index;
+		Refresh();
+		ns.PickupGesture(index);
+	end);
+	row:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT");
+		GameTooltip:SetText(self.Text:GetText() or "");
+		GameTooltip:AddLine("Hold / Long hold: " .. (self.Detail:GetText() or ""), 0.6, 0.6, 0.6, true);
+		GameTooltip:AddLine("Click (A) to edit. Drag onto your crossbar to place this gesture.", 1, 1, 1, true);
+		GameTooltip:Show();
+	end);
+	row:SetScript("OnLeave", GameTooltip_Hide);
+	table.insert(navControls, row);
+	return row;
+end
+
 local function CreateConfigFrame()
 	frame = CreateFrame("Frame", "GestureCommandsFrame", UIParent, "BasicFrameTemplateWithInset, FocusFramesInterfaceTemplate");
 	frame:SetSize(560, 500);
@@ -368,60 +475,20 @@ local function CreateConfigFrame()
 	intro:SetJustifyH("LEFT");
 	intro:SetText("A gesture gives one crossbar button three actions: choose what a Tap, a Hold and a Long hold do - spells, items, mounts or your own macros - then bind it to your crossbar.");
 
-	-- Gesture list
-	rows = {};
-	for index = 1, MAX_ROWS do
-		local row = CreateFrame("Button", nil, frame);
-		row:SetSize(230, 28);
-		row:SetPoint("TOPLEFT", 14, -62 - (index - 1) * 30);
-		row.Icon = row:CreateTexture(nil, "ARTWORK");
-		row.Icon:SetSize(24, 24);
-		row.Icon:SetPoint("LEFT", 2, 0);
-		-- Name, and the Hold / Long hold actions below it.
-		row.Text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall");
-		row.Text:SetPoint("TOPLEFT", row.Icon, "TOPRIGHT", 6, 0);
-		row.Text:SetPoint("RIGHT", -16, 0);
-		row.Text:SetJustifyH("LEFT");
-		row.Text:SetWordWrap(false);
-		row.Detail = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall");
-		row.Detail:SetPoint("BOTTOMLEFT", row.Icon, "BOTTOMRIGHT", 6, 0);
-		row.Detail:SetPoint("RIGHT", -16, 0);
-		row.Detail:SetJustifyH("LEFT");
-		row.Detail:SetWordWrap(false);
-		row.Selected = row:CreateTexture(nil, "BACKGROUND");
-		row.Selected:SetAllPoints();
-		row.Selected:SetColorTexture(1, 0.82, 0, 0.18);
-		row.Conflict = row:CreateFontString(nil, "OVERLAY", "GameFontRedSmall");
-		row.Conflict:SetPoint("RIGHT", -2, 0);
-		row.Conflict:SetText("!");
-		row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD");
-		-- Selecting another gesture closes the picker, which edits the selected one.
-		row:SetScript("OnClick", function()
-			ns.ClosePicker();
-			selected = index;
-			Refresh();
-		end);
-		row:RegisterForDrag("LeftButton");
-		row:SetScript("OnDragStart", function()
-			ns.ClosePicker();
-			selected = index;
-			Refresh();
-			ns.PickupGesture(index);
-		end);
-		row:SetScript("OnEnter", function(self)
-			GameTooltip:SetOwner(self, "ANCHOR_RIGHT");
-			GameTooltip:SetText(self.Text:GetText() or "");
-			GameTooltip:AddLine("Hold / Long hold: " .. (self.Detail:GetText() or ""), 0.6, 0.6, 0.6, true);
-			GameTooltip:AddLine("Click (A) to edit. Drag onto your crossbar to place this gesture.", 1, 1, 1, true);
-			GameTooltip:Show();
-		end);
-		row:SetScript("OnLeave", GameTooltip_Hide);
-		rows[index] = row;
-		table.insert(navControls, row);
+	-- Gesture list: Blizzard's scroll frame and scroll bar (mouse wheel; the right stick in the gamepad UI).
+	-- Rows are made as gestures are added (CreateGestureRow).
+	list = CreateFrame("ScrollFrame", nil, frame, "ScrollFrameTemplate");
+	list:SetPoint("TOPLEFT", 14, -62);
+	list:SetSize(LIST_WIDTH, VISIBLE_ROWS * ROW_HEIGHT);
+	if list.ScrollBar then
+		list.ScrollBar:SetHideIfUnscrollable(true);
+		list.ScrollBar:Update();
 	end
-	frame.TooMany = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall");
-	frame.TooMany:SetPoint("TOPLEFT", 16, -62 - MAX_ROWS * 30);
-	frame.TooMany:SetText(("The list holds %d gestures."):format(MAX_ROWS));
+	local child = CreateFrame("Frame", nil, list);
+	child:SetSize(LIST_WIDTH, ROW_HEIGHT);
+	list:SetScrollChild(child);
+	frame.List = list;
+	rows = {};
 
 	local new = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate");
 	new:SetSize(110, 22);
@@ -429,8 +496,7 @@ local function CreateConfigFrame()
 	new:SetText("New gesture");
 	new:SetScript("OnClick", function()
 		if CanEdit() then
-			selected = ns.AddGesture({});
-			Refresh();
+			SelectGesture(ns.AddGesture({}));
 			-- Straight on to choosing its trigger.
 			ns.Nav.Select(slots.trigger);
 		end
@@ -463,7 +529,7 @@ local function CreateConfigFrame()
 		if CanEdit() and selected then
 			ns.ClosePicker();
 			ns.RemoveGesture(selected);
-			Refresh();
+			SelectGesture(selected);
 		end
 	end);
 	for _, control in ipairs({ editor.Header.IconButton, editor.Header.Edit, editor.Header.Bind, slots.trigger, slots.hold, slots.long, editor.Delete }) do
@@ -491,8 +557,8 @@ local function CreateConfigFrame()
 	test:SetScript("OnClick", ns.RunTest);
 	table.insert(navControls, test);
 
-	holdText = CreateTicksControl(frame, 88, function(delta) AdjustTicks("holdTicks", delta); end);
-	hold2Text = CreateTicksControl(frame, 64, function(delta) AdjustTicks("hold2Ticks", delta); end);
+	holdSlider = CreateHoldSlider(frame, 88, "holdTicks", "Hold", "How long you hold a gesture's button before letting go casts its Hold action (/gestures hold <ticks>).");
+	longSlider = CreateHoldSlider(frame, 64, "hold2Ticks", "Long hold", "How long you hold it before letting go casts its Long hold action instead (/gestures hold2 <ticks>).");
 
 	statusText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall");
 	statusText:SetPoint("BOTTOMLEFT", 16, 12);
@@ -507,8 +573,7 @@ local function CreateConfigFrame()
 	frame.SwitchTotem:SetScript("OnClick", function()
 		local index = ns.SwitchFromTotemCommands();
 		if index then
-			selected = index;
-			Refresh();
+			SelectGesture(index);
 		end
 	end);
 	frame.SwitchTotem:SetScript("OnEnter", function(self)
@@ -527,6 +592,27 @@ local function CreateConfigFrame()
 	end
 	function frame:GetNavDefault()
 		return rows[selected or 0] or new;
+	end
+	-- The list scrolls: Blizzard's gamepad UI scrolls it with the right stick and keeps its cursor on rows in
+	-- view; our own navigation asks which rows are in view and scrolls to the one it selects.
+	function frame:GetNavScrollFrame()
+		return list;
+	end
+	-- Blizzard's gamepad UI skips these (the hold sliders are stepped with their arrows).
+	function frame:GetNavIgnored()
+		return { list.ScrollBar, holdSlider.Slider, longSlider.Slider };
+	end
+	function frame:IsNavControlInView(control)
+		if not control.listIndex then
+			return true;
+		end
+		local center = (control.listIndex - 0.5) * ROW_HEIGHT - list:GetVerticalScroll();
+		return center > 0 and center < list:GetHeight();
+	end
+	function frame:OnNavSelected(control)
+		if control.listIndex then
+			ScrollToRow(control.listIndex, true);
+		end
 	end
 
 	ns.Nav.SetUpFocusVisuals(frame);

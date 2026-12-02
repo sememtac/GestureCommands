@@ -1,5 +1,17 @@
 # Gesture Commands
 
+## 1.2.0
+
+- No more limit of 10 gestures. The list scrolls once it's longer than the window: with the mouse wheel or
+  its scroll bar, and with a controller like the game's own lists - the right stick scrolls it, and the
+  D-pad scrolls along as you move through it.
+- The Hold and Long hold lengths are sliders now (Blizzard's, with < > arrows for the controller), shown in
+  seconds. They still go in steps of about 0.2 s - the finest the game lets combat-safe addon code time - but
+  go further: the hold up to 2 s, the long hold up to 4 s.
+- While you hold a gesture, its button shows the icon of the action that will cast when you let go - the
+  Hold action's, then the Long hold action's - and its own icon again once you do.
+- "Release for ..." shows the action's icon after its name.
+
 ## 1.1.0
 
 - A gesture is on the crossbar buttons you bind it to (Bind, or dragging it from the list). The same spell,

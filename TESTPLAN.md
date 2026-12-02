@@ -48,8 +48,12 @@ build. Anything marked **verify** has never been confirmed in game.
 For a Tap of each kind (spell, item, toy, mount, macro that casts a spell, macro that shows nothing):
 
 - [ ] Tap: the slot's own action, on release.
-- [ ] Hold: one rumble and "Release for ...", then the Hold action on release.
+- [ ] Hold: one rumble and "Release for ..." with the action's icon after it (small, text height), then the
+  Hold action on release. **verify**
 - [ ] Long hold: two rumbles, then the Long hold action.
+- [ ] While held, the button's icon is the Hold action's, then the Long hold action's; on release it's the
+  gesture's own icon again (or the slot's, for a gesture without one). Also in combat, and after letting go
+  following a bar or page switch. **verify**
 - [ ] A ranked spell on the bar at another rank still triggers the gesture.
 - [ ] A macro Tap: choosing it, binding it and using it work (this relies on `GetMacroIndexByName`). **verify**
 - [ ] Hold a gesture, press and release another crossbar button, release the gesture: both act. **verify**
@@ -96,11 +100,26 @@ For a Tap of each kind (spell, item, toy, mount, macro that casts a spell, macro
 - [ ] Picker with the D-pad, in both navigation modes: left / right move along the tabs, a grid row, the
       pager and the bottom buttons, and never drop into the grid; up / down move between the name box, tabs,
       grid rows, pager and buttons from any column (including past empty grid rows). **verify**
-- [ ] Ten gestures: New is off.
+- [ ] More than 10 gestures: New keeps working and scrolls to the new one; the scroll bar appears (hidden
+      with 10 or fewer); the mouse wheel scrolls the list. **verify**
+- [ ] Gamepad UI, list longer than the window: the right stick scrolls it (the cursor follows onto the rows),
+      a right-stick glyph rides the scroll bar; the D-pad moves down past the last visible row and the list
+      scrolls along; right from a row reaches the editor, not the scroll bar. **verify**
+- [ ] With `/console taintLog 1`: scroll the list with the right stick and the D-pad, close the window, then
+      fight - no "Interface action failed" / "Blizzard blocked" message; read `Logs/taint.log` before any
+      `/reload` and check it has no GestureCommands lines. **verify**
+- [ ] Hold / Long hold sliders: dragging and the < > arrows change them a step (~0.2 s) at a time; the seconds
+      label isn't cut off; the long hold's left end moves with the hold. With a controller the D-pad stops on
+      the arrows (not the thumb) and A steps. In combat (mouse) they're greyed. Holds feel the same length as
+      the label says. **verify**
+- [ ] 25 gestures, with the mouse: New gesture, Test and the hold-length buttons respond (not a row scrolled
+      out of view drawn under them); the wheel scrolls with the pointer over a row; the thumb drags. **verify**
 
 ### Own navigation (`/gestures padnav own`)
 
 - [ ] D-pad moves the highlight, A selects, X clears, B closes.
+- [ ] A list longer than the window: the D-pad walks down it and the list scrolls to keep the highlight in
+      the middle; rows scrolled out of view are skipped. **verify**
 - [ ] Window open, enter combat: the D-pad and A / B / X work on the crossbar during the fight.
 - [ ] Close the window during combat, leave combat: the D-pad and face buttons still work on the crossbar.
 - [ ] `/gestures padnav blizzard` returns to the default.

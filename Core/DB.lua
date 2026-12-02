@@ -15,6 +15,9 @@ local _, ns = ...;
 
 local DEFAULT_HOLD_TICKS, DEFAULT_HOLD2_TICKS = 3, 7;
 ns.DEFAULT_HOLD_TICKS, ns.DEFAULT_HOLD2_TICKS = DEFAULT_HOLD_TICKS, DEFAULT_HOLD2_TICKS;
+-- The lengths players can choose, in secure ticks (about 0.2 s): a hold of at least 2 so a quick tap stays a
+-- tap, a long hold at least 2 more and under the ~5 s after which the engine drops a press.
+ns.MIN_HOLD_TICKS, ns.MAX_HOLD_TICKS, ns.MAX_HOLD2_TICKS = 2, 10, 20;
 
 -- Each entry brings the saved data from the previous version to its own. Add new ones at the end; never
 -- change one that has shipped.

@@ -13,6 +13,7 @@ provides all of it. Keep the three in step.
 | `ns.MODE_LABELS` | What the window calls each action: `trigger` "Tap", `hold`, `long`. |
 | `ns.conflicts` | Gesture number → the gesture number it shares a Tap with (from the last publish). |
 | `ns.GetHoldTicks()`, `ns.GetHold2Ticks()` | Hold and long-hold lengths, in secure ticks (about 0.2 s each). |
+| `ns.MIN_HOLD_TICKS`, `ns.MAX_HOLD_TICKS`, `ns.MAX_HOLD2_TICKS` | The lengths players can choose (the long hold starts at hold + 2). |
 
 ## Actions
 

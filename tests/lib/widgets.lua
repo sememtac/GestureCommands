@@ -22,6 +22,7 @@ function Region:SetSize(w, h) self.width, self.height = w, h end
 function Region:SetWidth(w) self.width = w end
 function Region:SetHeight(h) self.height = h end
 function Region:GetWidth() return self.width or 0 end
+function Region:GetHeight() return self.height or 0 end
 function Region:SetAlpha(a) self.alpha = a end
 function Region:IsShown() return self.shown end
 function Region:IsVisible()
@@ -141,8 +142,88 @@ function EditBox:IsEnabled() return self.enabled ~= false end
 local InputIcon = setmetatable({}, { __index = Frame })
 function InputIcon:SetInputKey(key) assert(type(key) == "string", "SetInputKey needs a key name"); self.inputKey = key end
 
+-- ScrollFrame: the scroll child is drawn shifted up by the vertical scroll and clipped to the frame. The range
+-- is what the child sticks out below; setting the scroll isn't clamped here (the addon clamps it).
+local ScrollFrame = setmetatable({}, { __index = Frame })
+function ScrollFrame:SetScrollChild(child) self.scrollChild = child end
+function ScrollFrame:GetScrollChild() return self.scrollChild end
+function ScrollFrame:GetVerticalScroll() return self.verticalScroll or 0 end
+function ScrollFrame:GetVerticalScrollRange()
+	return math.max(0, (self.scrollChild and self.scrollChild:GetHeight() or 0) - self:GetHeight())
+end
+function ScrollFrame:SetVerticalScroll(offset)
+	self.verticalScroll = offset
+	if self.scripts.OnVerticalScroll then self.scripts.OnVerticalScroll(self, offset) end
+end
+function ScrollFrame:UpdateScrollChildRect() self.childRectUpdates = (self.childRectUpdates or 0) + 1 end
+
+-- MinimalScrollBar, as ScrollFrameTemplate's OnLoad makes it: a Track with a Thumb; marked ignored by
+-- SmartNavigation through its template's KeyValue.
+local ScrollBar = setmetatable({}, { __index = Frame })
+function ScrollBar:SetHideIfUnscrollable(v) self.hideIfUnscrollable = v end
+function ScrollBar:Update() end
+
+-- Slider: SetValue and SetMinMaxValues keep the value in range and fire OnValueChanged when it changes,
+-- also when code sets it.
+local Slider = setmetatable({}, { __index = Frame })
+function Slider:SetMinMaxValues(min, max)
+	self.min, self.max = min, max
+	if self.value then self:SetValue(self.value) end
+end
+function Slider:GetMinMaxValues() return self.min, self.max end
+function Slider:SetValueStep(step) self.step = step end
+function Slider:GetValueStep() return self.step end
+function Slider:GetValue() return self.value end
+function Slider:SetValue(value)
+	value = math.max(self.min or value, math.min(self.max or value, value))
+	if value ~= self.value then
+		self.value = value
+		if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, value) end
+	end
+end
+function Slider:SetEnabled(v) self.enabled = not not v end
+function Slider:IsEnabled() return self.enabled end
+
+-- MinimalSliderWithSteppersTemplate (MinimalSlider.lua): a Slider between < > arrows that step it by its
+-- value step; Init sets the range, the step ((max - min) / steps) and the label formatters, then shows the
+-- value and tells the callbacks whenever it changes. SetEnabled greys it and turns the arrows off.
+local SliderWithSteppers = setmetatable({}, { __index = Frame })
+function SliderWithSteppers:FormatValue(value)
+	for id, format in pairs(self.formatters or {}) do self.Labels[id]:SetText(format(value)) end
+end
+function SliderWithSteppers:UpdateStepperStates()
+	if self.sliderEnabled == false then return end
+	local value, step = self.Slider:GetValue(), self.Slider:GetValueStep()
+	self.Back:SetEnabled(value > self.Slider.min + step / 2)
+	self.Forward:SetEnabled(value < self.Slider.max - step / 2)
+end
+function SliderWithSteppers:Init(value, min, max, steps, formatters)
+	self.Slider:SetMinMaxValues(min, max)
+	self.Slider:SetValueStep((max - min) / steps)
+	self.Slider:SetValue(value)
+	self.formatters = formatters
+	self:FormatValue(value)
+	self:UpdateStepperStates()
+	self.Slider:SetScript("OnValueChanged", function(_, v)
+		self:FormatValue(v)
+		self:UpdateStepperStates()
+		for _, callback in ipairs(self.callbacks) do callback.fn(callback.owner, v) end
+	end)
+end
+function SliderWithSteppers:SetValue(value) self.Slider:SetValue(value) end
+function SliderWithSteppers:RegisterCallback(event, fn, owner)
+	assert(event == MinimalSliderWithSteppersMixin.Event.OnValueChanged, "unexpected slider event")
+	self.callbacks[#self.callbacks + 1] = { fn = fn, owner = owner }
+end
+function SliderWithSteppers:SetEnabled(enabled)
+	self.sliderEnabled = enabled
+	self.Slider:SetEnabled(enabled)
+	if enabled then self:UpdateStepperStates() else self.Back:SetEnabled(false); self.Forward:SetEnabled(false) end
+end
+
 local CLASSES = { Texture = Texture, FontString = FontString, MaskTexture = MaskTexture, Frame = Frame, Button = Button,
-	CheckButton = CheckButton, EditBox = EditBox, InputIcon = InputIcon }
+	CheckButton = CheckButton, EditBox = EditBox, InputIcon = InputIcon, ScrollFrame = ScrollFrame, ScrollBar = ScrollBar,
+	Slider = Slider, SliderWithSteppers = SliderWithSteppers }
 
 local function new(kind, parent, class)
 	local o = { kind = kind, parent = parent, shown = true, scripts = {}, attrs = {}, events = {}, enabled = true, checked = false }
@@ -165,6 +246,7 @@ function W.CreateFrame(kind, name, parent, template)
 	if hasTemplate(template, "UICheckButtonTemplate") then kind, class = "CheckButton", "CheckButton" end
 	if hasTemplate(template, "InputBoxTemplate") then kind, class = "EditBox", "EditBox" end
 	if hasTemplate(template, "InputIconTextureFrameTemplate") then class = "InputIcon" end
+	if hasTemplate(template, "MinimalSliderWithSteppersTemplate") then class = "SliderWithSteppers" end
 	assert(CLASSES[class] or class == "Frame", "CreateFrame: unsupported type " .. tostring(kind))
 	local f = new(kind, parent, class)
 	f.name, f.template = name, template
@@ -180,6 +262,27 @@ function W.CreateFrame(kind, name, parent, template)
 			end
 			self.parent:Hide()
 		end
+	end
+	if hasTemplate(template, "ScrollFrameTemplate") then
+		-- ScrollFrame_OnLoad: a MinimalScrollBar to the right, and the mouse wheel steps it.
+		assert(kind == "ScrollFrame", "ScrollFrameTemplate is a ScrollFrame template")
+		local bar = new("EventFrame", f, "ScrollBar")
+		bar.template, bar.smartNavigationIgnored = "MinimalScrollBar", true
+		bar.Track = new("Frame", bar)
+		bar.Track.Thumb = new("Button", bar.Track)
+		W.frames[#W.frames + 1], W.frames[#W.frames + 2], W.frames[#W.frames + 3] = bar, bar.Track, bar.Track.Thumb
+		f.ScrollBar = bar
+		f.scripts.OnMouseWheel = function(self, delta) self.wheeled = (self.wheeled or 0) + delta end
+	end
+	if hasTemplate(template, "MinimalSliderWithSteppersTemplate") then
+		f.Slider = new("Slider", f)
+		f.Back, f.Forward = new("Button", f), new("Button", f)
+		f.Back.scripts.OnClick = function() f.Slider:SetValue(f.Slider:GetValue() - f.Slider:GetValueStep()) end
+		f.Forward.scripts.OnClick = function() f.Slider:SetValue(f.Slider:GetValue() + f.Slider:GetValueStep()) end
+		f.Labels, f.callbacks = {}, {}
+		for id = 1, 5 do f.Labels[id] = new("FontString", f) end
+		f.RightText = f.Labels[MinimalSliderWithSteppersMixin.Label.Right]
+		W.frames[#W.frames + 1], W.frames[#W.frames + 2], W.frames[#W.frames + 3] = f.Slider, f.Back, f.Forward
 	end
 	if hasTemplate(template, "FocusFramesInterfaceTemplate") then
 		for _, key in ipairs({ "LeftJumpHint", "RightJumpHint", "FocusJumpHint" }) do

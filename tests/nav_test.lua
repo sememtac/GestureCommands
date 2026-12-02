@@ -92,5 +92,40 @@ ns.Nav.OnInput("RIGHT"); check(tabs[3].locked, "own navigation: right goes to th
 ns.Nav.OnInput("DOWN"); check(cells[1][5].locked, "own navigation: down goes to the grid")
 ns.Nav.OnInput("RIGHT"); check(cells[1][6].locked, "own navigation: right along the grid row")
 ns.Nav.OnInput("UP"); check(tabs[3].locked, "own navigation: up back to the tabs")
+ns.Nav.modes.own.Close(rowPanel)
+
+-- ---- a scrolling list: like SmartNavigation, only rows in view are targets, and the one selected is scrolled
+-- to the middle (the panel does that). Ten rows 30 apart, a view 120 high; scrolling moves the rows up, as a
+-- scroll frame draws its child. A button beside the view's bottom edge, where clipped rows are drawn too.
+local scroll = 0
+local listRows = {}
+for i = 1, 10 do listRows[i] = control("row" .. i, 100, 0) end
+local function layout() for i, row in ipairs(listRows) do row.y = -((i - 0.5) * 30) + scroll end end
+layout()
+local beside = control("beside", 20, -135)
+local listPanel = { Hide = function() end }
+function listPanel:GetNavControls() local list = { beside }; for _, row in ipairs(listRows) do list[#list + 1] = row end; return list end
+function listPanel:GetNavDefault() return listRows[1] end
+function listPanel:IsNavControlInView(c) return c == beside or (c.y < 0 and c.y > -120) end
+function listPanel:OnNavSelected(c)
+	for i, row in ipairs(listRows) do
+		if row == c then scroll = math.min(math.max((i - 0.5) * 30 - 60, 0), 180); layout() end
+	end
+end
+local function on() for _, c in ipairs(listPanel:GetNavControls()) do if c.locked then return c.name end end end
+ns.Nav.Open(listPanel)
+check(on() == "row1" and scroll == 0, "list: starts on the first row")
+for _ = 1, 4 do ns.Nav.OnInput("DOWN") end
+check(on() == "row5" and scroll == 75, "list: down walks the rows and scrolls the selected one to the middle")
+for _ = 1, 5 do ns.Nav.OnInput("DOWN") end
+check(on() == "row10" and scroll == 180, "list: down to the last row (scrolled to the end)")
+ns.Nav.OnInput("DOWN"); check(on() == "beside", "list: past the last row to the button below")
+ns.Nav.OnInput("UP"); check(on() == "row10", "list: up to the nearest row in view")
+scroll = 0; layout()
+check(not listPanel:IsNavControlInView(listRows[10]), "list scrolled back (mouse wheel): row 10 out of view")
+ns.Nav.OnInput("UP"); check(on() == "row4" and scroll == 45, "list: from a row scrolled away, up goes to the nearest row in view")
+ns.Nav.Select(beside); scroll = 0; layout()
+ns.Nav.OnInput("RIGHT"); check(on() == "row4", "list: a clipped row beside a button isn't a target (row 5 is drawn there)")
+ns.Nav.modes.own.Close(listPanel)
 
 H.finish()

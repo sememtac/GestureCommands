@@ -106,6 +106,11 @@ function M.new()
 
 	-- Constants the addon reads
 	GAMEPAD_FACE_BOTTOM, GAMEPAD_FACE_RIGHT, GAMEPAD_FACE_LEFT = "PAD1", "PAD2", "PAD3"
+	GAMEPAD_STICK_RIGHT_VERTICAL = "<right-stick-vertical>"
+	MinimalSliderWithSteppersMixin = {
+		Event = { OnValueChanged = "OnValueChanged", OnInteractStart = "OnInteractStart", OnInteractEnd = "OnInteractEnd" },
+		Label = { Left = 1, Right = 2, Top = 3, Min = 4, Max = 5 },
+	}
 	GAMEPAD_SHOULDER_LEFT, GAMEPAD_SHOULDER_RIGHT = "PADLSHOULDER", "PADRSHOULDER"
 	GAMEPAD_DPAD_LEFT, GAMEPAD_DPAD_RIGHT = "PADDLEFT", "PADDRIGHT"
 	NORMAL_FONT_COLOR = { GetRGB = function() return 1, 0.82, 0 end }

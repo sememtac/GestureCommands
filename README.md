@@ -8,12 +8,12 @@ crossbar button, and when you press that button:
 | You do | You feel / see | On release |
 |---|---|---|
 | **Tap** | nothing | the slot does what it normally does |
-| **Hold** (~0.6 s) | a rumble, "Release for …" | casts your **Hold** action |
-| **Keep holding** (~1.4 s) | a double rumble, "Release for …" | casts your **Long hold** action |
+| **Hold** (~0.6 s) | a rumble; the button shows the Hold action's icon, and "Release for …" | casts your **Hold** action |
+| **Keep holding** (~1.4 s) | a double rumble; the button shows the Long hold action's icon | casts your **Long hold** action |
 
 Hold actions can be **spells, items, toys, mounts or macros**. Nothing is cast until you let go, so you can
 hold past a stage you don't want, and a stage you leave empty is simply skipped. The slot keeps its own
-icon and cooldown, and every other button works exactly as before.
+cooldown, its icon is back as soon as you let go, and every other button works exactly as before.
 
 ## Setup
 
@@ -34,6 +34,8 @@ icon and cooldown, and every other button works exactly as before.
    buttons work normally and the bind waits for a press after the fight. With a mouse, Bind (or dragging the
    gesture from the list) puts its Tap on your cursor to drop on a crossbar slot.
 5. Press **Test** to check your setup. Gesture Commands is on by default; untick **Enabled** to switch it off.
+   The **Hold** and **Long hold** sliders set how long each takes, in steps of about 0.2 s (with a controller,
+   the < > arrows step them).
 
 A gesture is on the buttons you bind it to, with Bind or by dragging it from the list. The same spell, item
 or macro put on another button some other way - from the spellbook, your bags, or the game's own bind
@@ -68,7 +70,7 @@ highlight, A selects, X clears a box, B closes; LT / RT don't reach it) - and pl
 | `/gestures` | Open the setup window |
 | `/gestures on` / `off` | Turn it on (the default) or off. `off` returns your buttons to normal immediately |
 | `/gestures test` | Check your gestures, where their Tap actions are on the crossbar, and the hold timing |
-| `/gestures hold 4` / `hold2 9` | Hold / long-hold length in steps of about 0.2 s (defaults 3 and 7) |
+| `/gestures hold 4` / `hold2 9` | Hold / long-hold length in steps of about 0.2 s: hold 2-10, long hold 2 more up to 20 (defaults 3 and 7) |
 | `/gestures minimap` | Hide or show the minimap button (drag it to move it around the minimap) |
 | `/gestures padnav own` / `blizzard` | Controller navigation of the window: its own, or the game's (the default) |
 | `/gestures debug` | Print where each crossbar press goes (for troubleshooting) |

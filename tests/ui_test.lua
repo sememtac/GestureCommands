@@ -51,10 +51,28 @@ GamepadMode = setmetatable({}, { __index = function(_, k)
 	if k == "FrameControlsManager" then return manager end
 	touched[#touched + 1] = "GamepadMode." .. tostring(k)
 end, __newindex = function(_, k) touched[#touched + 1] = "GamepadMode." .. tostring(k) .. "=" end })
+-- SetScrollFrameForFrame (wrapped like FrameShown: refused in combat, returns nothing): the panel's scroll
+-- frame for the right stick, kept per panel.
+local scrollFrames = {}
+local function setScrollFrame(_, panel, scrollFrame)
+	managerCalls[#managerCalls + 1] = { "SetScrollFrameForFrame", panel, scrollFrame }
+	if refuse or world.combat then return end
+	scrollFrames[panel] = scrollFrame
+end
 SmartNavigation = setmetatable({}, { __index = function(_, k)
 	if k == "RefreshButtonGroups" then return record("RefreshButtonGroups") end
+	if k == "SetScrollFrameForFrame" then return setScrollFrame end
 	touched[#touched + 1] = "SmartNavigation." .. tostring(k)
 end, __newindex = function(_, k) touched[#touched + 1] = "SmartNavigation." .. tostring(k) .. "=" end })
+-- SmartNavigation_MarkFrameIgnored sets the key through SecureHelper: a secure value, out of combat only.
+local secureKeys = setmetatable({}, { __mode = "k" }) -- frame -> key -> true
+function SmartNavigation_MarkFrameIgnored(f)
+	if world.combat then return end
+	f.smartNavigationIgnored = true
+	secureKeys[f] = secureKeys[f] or {}
+	secureKeys[f].smartNavigationIgnored = true
+end
+function issecurevariable(t, k) return secureKeys[t] ~= nil and secureKeys[t][k] == true end
 local style = 1
 Enum_InputDeviceInterfaceType = { Mkb = 0, Gamepad = 1 }
 C_InputInterfaceStyle = { GetCurrentStyle = function() return style end }
@@ -161,7 +179,8 @@ for k, v in pairs({
 	conflicts = {},
 	DB = function() return db end,
 	GetHoldTicks = function() return db.holdTicks or 3 end,
-	GetHold2Ticks = function() return db.hold2Ticks or 7 end,
+	MIN_HOLD_TICKS = 2, MAX_HOLD_TICKS = 10, MAX_HOLD2_TICKS = 20,
+	GetHold2Ticks = function() return math.max(db.hold2Ticks or 7, (db.holdTicks or 3) + 2) end, -- as the real one
 	IsTotemCommandsActive = function() return TOTEM_ACTIVE == true end,
 	SwitchFromTotemCommands = function() SWITCH_CALLS = (SWITCH_CALLS or 0) + 1; TOTEM_ACTIVE = false; return 1 end,
 	Print = function(m) calls[#calls + 1] = "print:" .. m end,
@@ -432,11 +451,35 @@ slots.trigger:Click("LeftButton")
 click("Delete gesture")
 check(not picker:IsShown() and #db.gestures == 1, "deleting the gesture closes the picker")
 
--- The list shows 10 gestures; New stops there.
-for _ = #db.gestures + 1, 11 do click("New gesture") end
-check(#db.gestures == 10 and not frame.New.enabled, "New is off at 10 gestures")
+-- Any number of gestures: the list is Blizzard's scroll frame (scroll bar, mouse wheel), 10 rows in view.
+local list = frame.List
+local function rowAt(i) for _, f in ipairs(W.frames) do if rawget(f, "Detail") and f.listIndex == i then return f end end end
+check(list and list.kind == "ScrollFrame" and W.hasTemplate(list.template, "ScrollFrameTemplate") and list.ScrollBar.hideIfUnscrollable,
+	"the list is Blizzard's scroll frame; its scroll bar hides while everything fits")
+local ancestor = rowAt(1); repeat ancestor = ancestor.parent until ancestor == nil or ancestor == list
+check(ancestor == list, "rows are inside the scroll frame (SmartNavigation scrolls the frames it finds them in)")
+for _ = #db.gestures + 1, 25 do click("New gesture") end
+local child = list:GetScrollChild()
+check(#db.gestures == 25 and frame.New.enabled, "25 gestures: New is still on")
+check(child:GetHeight() == 750 and list:GetVerticalScrollRange() == 450, "the list holds all 25 rows")
+check(list:GetVerticalScroll() == 450 and rowAt(25).shown and rowAt(25).Selected.shown, "New scrolls down to the new gesture, selected")
+check(slots.trigger.locked, "...and the highlight goes on to its Tap slot")
+list.scripts.OnMouseWheel(list, 1)
+check(list.wheeled == 1, "the mouse wheel scrolls it (Blizzard's handler is left in place)")
+-- Our own navigation: only rows in view are targets; the one it selects is scrolled to the middle.
+check(frame:IsNavControlInView(rowAt(16)) and frame:IsNavControlInView(rowAt(25)) and not frame:IsNavControlInView(rowAt(15))
+	and frame:IsNavControlInView(frame.New), "own navigation: at the bottom, rows 16-25 are in view")
+ns.Nav.Select(rowAt(20))
+check(rowAt(20).locked and list:GetVerticalScroll() == 435, "own navigation: the selected row is scrolled to the middle")
+ns.Nav.Select(rowAt(3))
+check(list:GetVerticalScroll() == 0, "...as far as the list goes")
+ns.Nav.Select(rowAt(25))
+check(list:GetVerticalScroll() == 450, "...at either end")
 for index = #db.gestures, 2, -1 do ns.RemoveGesture(index) end
-check(frame.New.enabled, "...and on again below that")
+check(child:GetHeight() == 30 and list:GetVerticalScroll() == 0 and not rowAt(2).shown, "fewer gestures: the list shrinks and scrolls back")
+local thumbGlyph = false
+for _, f in ipairs(W.frames) do if f.parent == list.ScrollBar.Track.Thumb and f.inputKey then thumbGlyph = true end end
+check(not thumbGlyph, "own navigation: no right-stick glyph (the stick only scrolls in Blizzard's gamepad UI)")
 listRows[1]:Click()
 
 -- Delete, enable, ticks, test.
@@ -446,9 +489,37 @@ local enable; for _, f in ipairs(W.frames) do if f.template == "UICheckButtonTem
 ns.Nav.Select(enable)
 press("A")
 check(db.enabled == false, "A on Enabled turns it off")
-local plus; for _, f in ipairs(W.frames) do if f.text == "+" then plus = plus or f end end
-plus:Click()
-check(db.holdTicks == 4, "+ raises the hold ticks")
+-- Hold lengths: Blizzard's sliders with < > arrows, a tick (about 0.2 s) a step, shown in seconds.
+local holdSlider, longSlider
+for _, f in ipairs(W.frames) do
+	if f.template == "MinimalSliderWithSteppersTemplate" then
+		if holdSlider then longSlider = f else holdSlider = f end
+	end
+end
+check(holdSlider and longSlider and holdSlider.Slider.min == 2 and holdSlider.Slider.max == 10 and holdSlider.Slider.step == 1
+	and longSlider.Slider.max == 20 and longSlider.Slider.step == 1, "hold sliders: a tick a step, hold 2-10, long hold up to 20 ticks")
+check(holdSlider.RightText.text == "~0.6 s" and longSlider.RightText.text == "~1.4 s" and longSlider.Slider.min == 5,
+	"they show the lengths in seconds; the long hold starts 2 ticks after the hold")
+holdSlider.Forward:Click()
+check(db.holdTicks == 4 and holdSlider.RightText.text == "~0.8 s" and longSlider.Slider.min == 6, "> raises the hold a tick, and where the long hold can start")
+longSlider.Slider:SetValue(0)
+check(db.hold2Ticks == 6 and longSlider.RightText.text == "~1.2 s", "dragging the long hold to its left end: 2 ticks after the hold")
+holdSlider.Slider:SetValue(6)
+check(db.holdTicks == 6 and longSlider.Slider:GetValue() == 8 and db.hold2Ticks == 6, "a longer hold pushes the long hold along (shown, not saved)")
+holdSlider.Slider:SetValue(4.4)
+check(db.holdTicks == 4, "a drag between ticks saves whole ticks")
+local arrows, thumbs = 0, 0
+for _, c in ipairs(frame:GetNavControls()) do
+	if c == holdSlider.Back or c == holdSlider.Forward or c == longSlider.Back or c == longSlider.Forward then arrows = arrows + 1 end
+	if c == holdSlider.Slider or c == longSlider.Slider then thumbs = thumbs + 1 end
+end
+check(arrows == 4 and thumbs == 0, "own navigation: the D-pad goes to the sliders' arrows (A steps), not their thumbs")
+world.combat = true; fire("PLAYER_REGEN_DISABLED")
+check(not holdSlider.Slider.enabled and not holdSlider.Forward.enabled and not longSlider.Back.enabled, "in combat: the sliders are locked")
+holdSlider.Slider:SetValue(7)
+check(db.holdTicks == 4 and holdSlider.Slider:GetValue() == 4, "...and a change there snaps back")
+world.combat = false; fire("PLAYER_REGEN_ENABLED")
+check(holdSlider.Slider.enabled and holdSlider.Forward.enabled, "after combat: unlocked")
 click("Test")
 check(calls[#calls] == "test", "Test runs the check")
 
@@ -463,6 +534,21 @@ ns.ToggleConfig()
 local shown = managerCall("FrameShown", frame)
 check(shown and shown[3] == false and shown[4] == true, "window registered with Blizzard's focus manager (focused, not a popup)")
 check(not bound(), "no override bindings of our own")
+-- The list scrolls like Blizzard's: the right stick once SmartNavigation focuses the window, a glyph on the thumb.
+check(issecurevariable(frame.List.ScrollBar, "smartNavigationIgnored"), "the scroll bar's ignore mark written again by SmartNavigation's secure setter")
+check(issecurevariable(holdSlider.Slider, "smartNavigationIgnored") and issecurevariable(longSlider.Slider, "smartNavigationIgnored")
+	and not issecurevariable(holdSlider.Forward, "smartNavigationIgnored"), "SmartNavigation skips the sliders' thumbs, not their arrows")
+check(scrollFrames[frame] == nil, "right stick not claimed before SmartNavigation focuses the window")
+frame:OnSmartNavFocus()
+check(scrollFrames[frame] == frame.List, "focused: the right stick scrolls the list (SetScrollFrameForFrame)")
+local stickGlyph
+for _, f in ipairs(W.frames) do if f.parent == frame.List.ScrollBar.Track.Thumb and f.inputKey then stickGlyph = f end end
+check(stickGlyph and stickGlyph.inputKey == GAMEPAD_STICK_RIGHT_VERTICAL and stickGlyph.shown, "right-stick glyph on the scroll bar's thumb")
+world.combat = true
+local beforeFocus = #managerCalls
+frame:OnSmartNavFocus()
+check(#managerCalls == beforeFocus, "focused in combat: no call")
+world.combat = false
 local r = #managerCalls
 click("New gesture")
 check(managerCall("RefreshButtonGroups", frame) and managerCallsSince(r, "RefreshButtonGroups") > 0, "new rows: SmartNavigation rescans the window")
@@ -591,7 +677,7 @@ style = 0
 r = #managerCalls
 frame:Show()
 check(#managerCalls == r and not bound(), "keyboard/mouse: no gamepad registration or bindings")
-check(not frame.Footer.shown, "keyboard/mouse: no controller glyphs")
+check(not frame.Footer.shown and not stickGlyph.shown, "keyboard/mouse: no controller glyphs")
 frame:Hide()
 style = 1
 
@@ -602,7 +688,12 @@ local unsafe = { "returnToPlayerControl", "FrameControlManagerGroup", "skipGamep
 	"smartNavigationIgnoreGrid", "buttonContext", "blockSmartNavClick", "smartNavigationIgnored", "smartNavigationCanFocus",
 	"isFocused", "lockedFocus", "FocusFrameParent" }
 local found = {}
-for _, f in ipairs(W.frames) do for _, key in ipairs(unsafe) do if rawget(f, key) ~= nil then found[#found + 1] = key end end end
+for _, f in ipairs(W.frames) do
+	for _, key in ipairs(unsafe) do
+		-- Set by Blizzard's secure setter (the list's scroll bar, re-marked over its template's value): fine.
+		if rawget(f, key) ~= nil and not issecurevariable(f, key) then found[#found + 1] = key end
+	end
+end
 check(#found == 0, "no unbarriered Blizzard gamepad fields on our frames (" .. table.concat(found, ", ") .. ")")
 for i, c in ipairs(managerCalls) do assert(c[1] ~= nil) end
 

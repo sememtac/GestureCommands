@@ -2,7 +2,7 @@
 
 local _, ns = ...;
 
-local MIN_HOLD_TICKS, MAX_HOLD_TICKS, MAX_HOLD2_TICKS = 2, 6, 12;
+local MIN_HOLD_TICKS, MAX_HOLD_TICKS, MAX_HOLD2_TICKS = ns.MIN_HOLD_TICKS, ns.MAX_HOLD_TICKS, ns.MAX_HOLD2_TICKS;
 
 local function SetHoldTicks(arg)
 	local ticks = tonumber(arg);

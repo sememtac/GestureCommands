@@ -2,6 +2,10 @@
 -- override bindings take the D-pad and A, B and X, and a highlight moves between the controls the panel
 -- lists in GetNavControls() (GetNavDefault() picks the first). A secure state driver drops the bindings when
 -- combat starts. See Navigation.lua.
+--
+-- A scrolling list works like SmartNavigation's: only controls the panel says are in view
+-- (IsNavControlInView) are targets, and the panel is told of each selection (OnNavSelected) so it can scroll
+-- the control to the middle.
 
 local _, ns = ...;
 local Nav = ns.Nav;
@@ -126,6 +130,11 @@ end
 
 local IsUsable = Nav.IsUsable;
 
+-- Usable, and not scrolled out of the panel's view.
+local function IsReachable(panel, control)
+	return IsUsable(control) and not (panel.IsNavControlInView and not panel:IsNavControlInView(control));
+end
+
 local function FindDefault(panel, preferred)
 	if IsUsable(preferred) then
 		return preferred;
@@ -135,7 +144,7 @@ local function FindDefault(panel, preferred)
 		return default;
 	end
 	for _, control in ipairs(panel:GetNavControls()) do
-		if IsUsable(control) then
+		if IsReachable(panel, control) then
 			return control;
 		end
 	end
@@ -164,6 +173,10 @@ local function Select(control)
 		highlight:Hide();
 		return;
 	end
+	local panel = TopPanel();
+	if panel and panel.OnNavSelected then
+		panel:OnNavSelected(control);
+	end
 	highlight:ClearAllPoints();
 	highlight:SetPoint("TOPLEFT", control, "TOPLEFT", -3, 3);
 	highlight:SetPoint("BOTTOMRIGHT", control, "BOTTOMRIGHT", 3, -3);
@@ -187,7 +200,7 @@ local function FindNext(panel, from, dx, dy)
 	end
 	local best, bestScore;
 	for _, control in ipairs(panel:GetNavControls()) do
-		if control ~= from and IsUsable(control) then
+		if control ~= from and IsReachable(panel, control) then
 			local x, y = control:GetCenter();
 			if x then
 				local offsetX, offsetY = x - fromX, y - fromY;

@@ -3,8 +3,8 @@
 -- action or casts the hold / long-hold action through a virtual button ("*type-GestureCast"). The restricted
 -- environment has no clock, so a self-resetting state driver provides a secure tick (~0.2 s, sooner when the
 -- game fires driver events) and holds are counted in ticks. Addon code only publishes configuration as header
--- attributes out of combat (Publish.lua) and reads the header's "armed" attribute for feedback; it never
--- writes to Blizzard's buttons.
+-- attributes out of combat (Publish.lua) and reads the header's "armed" / "armedButton" attributes for
+-- feedback; it never writes to Blizzard's buttons (only to their icon and name, Labels.lua).
 
 local _, ns = ...;
 local Engine = ns.Engine;
@@ -96,6 +96,7 @@ local PRE_CLICK = ns.Snippet("OnClick-pre", [[
 		ticks = 0;
 		armed = 0;
 		control:SetAttribute("armedGesture", gesture);
+		control:SetAttribute("armedButton", self:GetName() or "");
 		control:SetAttribute("armed", 0);
 		-- Don't act on press; the release decides.
 		return false;
@@ -159,6 +160,12 @@ local POST_CLICK = ns.Snippet("OnClick-post", [[
 
 local wrapped = {}; -- crossbar button -> true once its OnClick is wrapped
 ns.wrapped = wrapped;
+local buttonsByName = {}; -- crossbar button name -> button
+
+-- The crossbar button with this name, as the secure code reports it ("armedButton").
+function Engine.GetCrossbarButtonByName(name)
+	return name and buttonsByName[name];
+end
 
 -- Wraps every crossbar button not wrapped yet (out of combat). "pos:<button name>" is the button's place on
 -- its bar: the same physical button on every bar, so the secure code can tell a release after a bar or page
@@ -168,6 +175,7 @@ function Engine.WrapCrossbarButtons()
 		local name = info.button:GetName();
 		if name then
 			header:SetAttribute("pos:" .. name, info.index);
+			buttonsByName[name] = info.button;
 		end
 		if not wrapped[info.button] then
 			local ok, err = pcall(SecureHandlerWrapScript, info.button, "OnClick", header, PRE_CLICK, POST_CLICK);

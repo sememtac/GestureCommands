@@ -173,6 +173,14 @@ press(B[1], 1); press(B[1], 4); press(B[1], 8)
 check(world.casts[1] == "slot:spell:66842" and world.casts[2] == "spell:Totemic Recall" and world.casts[3] == "spell:Totemic Call",
 	"totems: tap = slot, hold = Totemic Recall, long = Totemic Call (spells cast by name)")
 check(B[1].attrs.useOnKeyDown == true, "useOnKeyDown restored to Blizzard's value")
+-- Held, the button shows the Hold action's icon, also with no gesture icons chosen (more under "icon" below).
+B[1].icon:SetTexture(67842); B[5].icon:SetTexture(1331)
+click(B[1], "LeftButton", true)
+for _ = 1, 4 do tick(); poll() end
+B[1].icon:SetTexture(67842); B[5].icon:SetTexture(1331) -- Blizzard updating the buttons mid-hold
+check(B[1].icon.texture == 37936 and B[5].icon.texture == 1331, "no gesture icons: the held button shows the Hold action's icon, others untouched")
+click(B[1], "LeftButton", false); poll()
+check(B[1].icon.texture == 67842, "...and its own icon after the release")
 
 world.casts = {}
 press(B[2], 1); press(B[2], 3); press(B[2], 7)
@@ -241,7 +249,7 @@ call(ns.SetGestureAction, stone, "long", { kind = "spell", id = 331 })
 world.casts = {}; rumbles = 0; wipe(messages)
 press(B[4], 4); press(B[4], 7)
 check(world.casts[1] == "slot:item:5512" and world.casts[2] == "spell:Healing Wave", "long-only gesture: 4 ticks = tap, 7 = long")
-check(rumbles == 1 and messages[1] == "Release for Healing Wave", "feedback names the action that will cast")
+check(rumbles == 1 and messages[1] == "Release for Healing Wave |T1331:0|t", "feedback names the action that will cast, with its icon")
 
 -- Delete a gesture: its slots are unpublished.
 call(ns.RemoveGesture, bolt)
@@ -355,6 +363,49 @@ check(B[1].Name.text == "", "name cleared: no text, as for any spell")
 call(ns.SetGestureNameIcon, 1, "Totems", 136097)
 blizzardUpdate(ownCopy)
 check(ownCopy.icon.texture == 67842 and ownCopy.Name.text == "", "the Tap spell placed on its own shows its own icon and no name, not the gesture's")
+
+-- Holding: the button shows the icon of the action that will cast on release, then its own again.
+-- Totems (B[1], icon 136097): hold = Healing Wave, long = Totemic Call. Healthstone (B[4], no icon): long only.
+check(GestureCommandsCharDB.gestures[1].hold.id == 331 and GestureCommandsCharDB.gestures[1].long.id == 900001
+	and GestureCommandsCharDB.gestures[header.attrs["g:slot:" .. B[4].id]].trigger.id == 5512
+	and not GestureCommandsCharDB.gestures[header.attrs["g:slot:" .. B[4].id]].icon, "setup for the held icon")
+click(B[1], "LeftButton", true)
+for _ = 1, 4 do tick(); poll() end
+check(B[1].icon.texture == 1331, "hold armed: the button shows the Hold action's icon")
+blizzardUpdate(B[1])
+check(B[1].icon.texture == 1331, "...even when Blizzard re-sets the icon mid-hold")
+call(ns.Publish)
+check(B[1].icon.texture == 1331, "...or the gestures are republished mid-hold (a slot or macro changed)")
+for _ = 1, 4 do tick(); poll() end
+check(B[1].icon.texture == 901001, "long hold armed: the Long hold action's icon")
+click(B[1], "LeftButton", false); poll()
+check(B[1].icon.texture == 136097, "released: the gesture's icon again")
+blizzardUpdate(B[1])
+check(B[1].icon.texture == 136097, "...and it stays")
+blizzardUpdate(B[4])
+click(B[4], "LeftButton", true)
+for _ = 1, 4 do tick(); poll() end
+check(B[4].icon.texture == 7512, "not armed yet (no Hold action): the slot's icon")
+for _ = 1, 4 do tick(); poll() end
+check(B[4].icon.texture == 1331, "a gesture without an icon of its own: the Long hold action's icon while held")
+click(B[4], "LeftButton", false); poll()
+check(B[4].icon.texture == 7512, "...and the slot's own icon after the release")
+world.combat = true
+click(B[1], "LeftButton", true)
+for _ = 1, 4 do tick(); poll() end
+check(B[1].icon.texture == 1331, "...in combat too")
+click(bars.rightBar.buttons[1], "LeftButton", false); poll()
+world.combat = false
+check(B[1].icon.texture == 136097, "a press dropped mid-hold (bar switched): the gesture's icon again")
+local totemsSlot = B[1].id
+click(B[1], "LeftButton", true)
+for _ = 1, 4 do tick(); poll() end
+B[1].id = 60; blizzardUpdate(B[1])
+check(B[1].icon.texture == 1403, "page changed mid-hold: the button shows the new slot's icon")
+click(B[1], "LeftButton", false); poll()
+check(B[1].icon.texture == 1403, "...and keeps it after the release")
+B[1].id = totemsSlot; blizzardUpdate(B[1])
+check(B[1].icon.texture == 136097, "...and paging back: the gesture's icon")
 
 -- One of your macros as the Tap: on the crossbar it is the gesture, a tap runs the macro.
 MACROS[#MACROS + 1] = { name = "Heal", icon = 4003, body = "/cast Healing Wave" }; sortMacros()
@@ -551,7 +602,9 @@ press(target6, 1)
 check(last() == "slot:spell:66842", "...and the slot's next press works")
 
 -- Slash commands.
-slash("hold 9"); check(printed[#printed]:find("must be"), "hold out of range rejected")
+slash("hold 11"); check(printed[#printed]:find("must be 2 to 10"), "hold out of range rejected (2 to 10 ticks)")
+slash("hold2 21"); check(printed[#printed]:find("must be %d+ to 20"), "long hold out of range rejected (up to 20 ticks)")
+slash("hold 10"); check(header.attrs.holdTicks == 10 and header.attrs.hold2Ticks == 12, "hold 10 accepted; the long hold moves to 2 more")
 slash("hold 4"); check(header.attrs.holdTicks == 4, "hold setting published")
 slash("test"); for _ = 1, 12 do tick() end; runTimers()
 local sawTicks = false; for _, l in ipairs(printed) do if l:find("secure ticks: %d+ in 2 s %(working%)") then sawTicks = true end end

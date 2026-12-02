@@ -2,13 +2,15 @@
 -- button it's bound to: the icon in the button's icon, the name in the text line macros use. Whenever
 -- Blizzard sets either we set ours over it, in hooksecurefunc post-hooks so Blizzard's code stays untainted;
 -- the icon's mask, cooldown and usable / range colouring stay Blizzard's. Out-of-combat changes to gestures
--- are applied with RefreshCrossbarLabels.
+-- are applied with RefreshCrossbarLabels. While a hold stage is armed, the held button shows the icon of the
+-- action that will cast on release instead (ShowHeldIcon, from Feedback.lua).
 
 local _, ns = ...;
 local Engine = ns.Engine;
 
 local regionButtons = {}; -- crossbar button icon texture / name font string -> its button
 local shownIcons, shownNames = {}, {}; -- crossbar button -> the gesture icon / name we put on it
+local heldIcons = {}; -- crossbar button -> { slot, icon } of the action a hold will cast
 local settingRegion = false;
 
 local function SetRegion(region, method, value)
@@ -22,10 +24,14 @@ local function OnIconSet(texture)
 		return;
 	end
 	local button = regionButtons[texture];
-	local gesture = Engine.GetSlotGesture(Engine.GetButtonSlot(button));
+	local slot = Engine.GetButtonSlot(button);
+	local gesture = Engine.GetSlotGesture(slot);
 	shownIcons[button] = gesture and gesture.icon;
-	if shownIcons[button] then
-		SetRegion(texture, "SetTexture", shownIcons[button]);
+	-- Mid-hold, unless the button now shows another slot (page changed).
+	local held = heldIcons[button];
+	local icon = (held and held.slot == slot and held.icon) or shownIcons[button];
+	if icon then
+		SetRegion(texture, "SetTexture", icon);
 	end
 end
 
@@ -41,12 +47,26 @@ local function OnNameSet(fontString)
 	end
 end
 
-function ns.RefreshCrossbarLabels()
-	local any = false;
-	for _, gesture in ipairs(ns.DB().gestures) do
-		any = any or gesture.icon ~= nil or gesture.name ~= nil;
+-- Shows the icon of the action a hold will cast on the held button; nil puts its own back (the gesture's
+-- icon, else the slot's).
+function Engine.ShowHeldIcon(button, icon)
+	if not (button and button.icon) then
+		return;
 	end
-	if any then
+	local slot = Engine.GetButtonSlot(button);
+	if icon then
+		heldIcons[button] = { slot = slot, icon = icon };
+		SetRegion(button.icon, "SetTexture", icon);
+	elseif heldIcons[button] then
+		heldIcons[button] = nil;
+		local gesture = Engine.GetSlotGesture(slot);
+		SetRegion(button.icon, "SetTexture", gesture and gesture.icon or C_ActionBar.GetActionTexture(slot));
+	end
+end
+
+function ns.RefreshCrossbarLabels()
+	-- Hooked once there is a gesture: any gesture's hold shows its action's icon.
+	if #ns.DB().gestures > 0 then
 		for _, info in ipairs(ns.GetCrossbarButtons()) do
 			local button = info.button;
 			if button.icon and not regionButtons[button.icon] then
@@ -64,7 +84,10 @@ function ns.RefreshCrossbarLabels()
 		local gesture = Engine.GetSlotGesture(slot);
 		if region == button.icon then
 			local icon = gesture and gesture.icon;
-			if icon then
+			local held = heldIcons[button];
+			if held and held.slot == slot then
+				SetRegion(region, "SetTexture", held.icon);
+			elseif icon then
 				SetRegion(region, "SetTexture", icon);
 			elseif shownIcons[button] then
 				-- No longer a gesture with an icon: back to the action's own.
