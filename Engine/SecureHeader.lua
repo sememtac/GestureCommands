@@ -14,7 +14,7 @@ header:SetAttribute("enabled", false);
 header:SetAttribute("armed", 0);
 header:SetAttribute("holdTicks", ns.DEFAULT_HOLD_TICKS);
 header:SetAttribute("hold2Ticks", ns.DEFAULT_HOLD2_TICKS);
-ns.header = header;
+Engine.header = header;
 
 -- Secure tick: the driver always resolves to "tock"; resetting the attribute to "tick" makes the next
 -- driver update count as a change. "armed" is the hold stage: 0 tap, 1 hold, 2 long hold. A stage only arms
@@ -49,27 +49,31 @@ header:SetAttribute("_onstate-tick", ns.Snippet("_onstate-tick", [[
 -- "g:slot:<n>" holds the number of the gesture bound to that slot (Publish.lua). The secure compiler refuses
 -- snippets with the word "function" or a brace (see ns.Snippet).
 local PRE_CLICK = ns.Snippet("OnClick-pre", [[
-	-- The release of the press that placed a gesture does nothing either (a mouse click acts on release).
+	-- The release of the press that placed a gesture does nothing either (a mouse click acts on release). Only
+	-- that release: another button's goes on (one pressed before Bind began), and a new press means it won't
+	-- come any more.
 	if placedSlot then
-		local placed = placedSlot;
-		placedSlot = nil;
-		if not down and placed == self:GetID() then
+		if not down and placedSlot == self:GetID() then
+			placedSlot = nil;
 			return false;
+		end
+		if down then
+			placedSlot = nil;
 		end
 	end
 	-- Place mode: the next crossbar press only says where to put a gesture. Not in combat: there every press
-	-- does its action, and the gesture waits for a press after the fight.
-	if control:GetAttribute("placing") and SecureCmdOptionParse("[combat] 1; 0") ~= "1" then
-		if down then
-			control:SetAttribute("placing", false);
-			control:SetAttribute("placeSlot", self:GetID());
-			placedSlot = self:GetID();
-			-- Drop any gesture press whose release never arrived (e.g. the window took focus mid-press).
-			pressedSlot = nil;
-			pressedGesture = nil;
-			armed = 0;
-			control:SetAttribute("armed", 0);
-		end
+	-- does its action, and the gesture waits for a press after the fight. Only that press is taken (its
+	-- release above): the release of a button pressed before Bind began goes on, so Blizzard ends what its
+	-- press started - with Press and Hold Casting, a spell cast again and again until the release.
+	if down and control:GetAttribute("placing") and SecureCmdOptionParse("[combat] 1; 0") ~= "1" then
+		control:SetAttribute("placing", false);
+		control:SetAttribute("placeSlot", self:GetID());
+		placedSlot = self:GetID();
+		-- Drop any gesture press whose release never arrived (e.g. the window took focus mid-press).
+		pressedSlot = nil;
+		pressedGesture = nil;
+		armed = 0;
+		control:SetAttribute("armed", 0);
 		return false;
 	end
 	if not control:GetAttribute("enabled") then
@@ -159,7 +163,7 @@ local POST_CLICK = ns.Snippet("OnClick-post", [[
 ]]);
 
 local wrapped = {}; -- crossbar button -> true once its OnClick is wrapped
-ns.wrapped = wrapped;
+Engine.wrapped = wrapped;
 local buttonsByName = {}; -- crossbar button name -> button
 
 -- The crossbar button with this name, as the secure code reports it ("armedButton").
@@ -171,7 +175,7 @@ end
 -- its bar: the same physical button on every bar, so the secure code can tell a release after a bar or page
 -- change from another button's release. By name, because changing page gives the same buttons new slots.
 function Engine.WrapCrossbarButtons()
-	for _, info in ipairs(ns.GetCrossbarButtons()) do
+	for _, info in ipairs(Engine.GetCrossbarButtons()) do
 		local name = info.button:GetName();
 		if name then
 			header:SetAttribute("pos:" .. name, info.index);

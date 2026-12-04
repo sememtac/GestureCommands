@@ -2,7 +2,7 @@
 -- them, engine_test.lua checks the real engine does, and static_test.lua checks the UI uses nothing else.
 return {
 	"DB", "MODES", "MODE_LABELS", "conflicts", "GetHoldTicks", "GetHold2Ticks",
-	"MIN_HOLD_TICKS", "MAX_HOLD_TICKS", "MAX_HOLD2_TICKS",
+	"MIN_HOLD_TICKS", "MAX_HOLD_TICKS", "MAX_HOLD2_TICKS", "MIN_HOLD_GAP",
 	"GetActionDisplay", "ReadCursor", "MakeTrigger",
 	"GetGestureName", "GetGestureIcon", "AddGesture", "RemoveGesture", "SetGestureAction", "SetGestureNameIcon",
 	"SetEnabled", "Publish",

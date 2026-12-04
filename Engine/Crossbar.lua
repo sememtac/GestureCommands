@@ -12,7 +12,7 @@ end
 -- possess bars that can take over one of those bars' slots. Returns { button, bar = key, index }.
 local LAYOUT = { { "topBar", 4 }, { "leftBar", 8 }, { "rightBar", 8 }, { "bottomBar", 8 }, { "stanceBar", 8 }, { "possessBar", 8 } };
 
-function ns.GetCrossbarButtons()
+function Engine.GetCrossbarButtons()
 	local pageUnit = Engine.GetPageUnit();
 	local bars = pageUnit and pageUnit.actionBars;
 	if not bars then

@@ -582,7 +582,3 @@ function ns.ClosePicker()
 		picker:Hide();
 	end
 end
-
-function ns.IsPickerShown()
-	return picker ~= nil and picker:IsShown();
-end

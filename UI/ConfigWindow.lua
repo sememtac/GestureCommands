@@ -14,10 +14,15 @@ local VISIBLE_ROWS = 10;
 local LIST_WIDTH = 222; -- Blizzard's scroll bar goes to the right of it
 local SLOT_SIZE = 40;
 local SLOT_HINTS = {
-	trigger = "What a tap does, and what you put on the crossbar: a spell, item, toy, mount or macro.",
-	hold = "Cast when you hold the button (about 0.5 s): a spell, item, toy, mount or macro.",
-	long = "Cast when you keep holding the button (about 1.4 s): a spell, item, toy, mount or macro.",
+	trigger = "What a tap does, and what you put on the crossbar: a spell, item, toy, mount or macro. Changing it puts the new one on the crossbar buttons the gesture is bound to.",
+	hold = "Cast when you hold the button (%s): a spell, item, toy, mount or macro.",
+	long = "Cast when you keep holding the button (%s): a spell, item, toy, mount or macro.",
 };
+
+-- A hold length in secure ticks, in seconds (about 0.2 s each).
+local function HoldSeconds(ticks)
+	return ("~%.1f s"):format(ticks * 0.2);
+end
 
 local selected = nil;
 local frame, list, rows, slots, statusText, enableCheck, holdSlider, longSlider;
@@ -88,10 +93,10 @@ local function Refresh()
 	editor.Delete:SetEnabled(gesture ~= nil);
 
 	enableCheck:SetChecked(db.enabled ~= false);
-	-- The long hold starts at least 2 ticks after the hold. Locked in combat.
+	-- The long hold starts at least MIN_HOLD_GAP ticks after the hold. Locked in combat.
 	refreshing = true;
 	holdSlider:SetValue(ns.GetHoldTicks());
-	longSlider.Slider:SetMinMaxValues(ns.GetHoldTicks() + 2, ns.MAX_HOLD2_TICKS);
+	longSlider.Slider:SetMinMaxValues(ns.GetHoldTicks() + ns.MIN_HOLD_GAP, ns.MAX_HOLD2_TICKS);
 	longSlider:SetValue(ns.GetHold2Ticks());
 	refreshing = false;
 	holdSlider:SetEnabled(not InCombatLockdown());
@@ -213,7 +218,7 @@ local function ChooseForSlot(slot)
 	end);
 end
 
--- With the mouse: put the gesture's macro on the cursor to drop on a crossbar slot.
+-- With the mouse: put the gesture's Tap on the cursor to drop on a crossbar slot.
 local function PickupSelected()
 	if selected then
 		ns.PickupGesture(selected);
@@ -271,7 +276,9 @@ local function CreateSlot(parent, mode, y)
 	slot:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT");
 		GameTooltip:SetText(label:GetText());
-		GameTooltip:AddLine(SLOT_HINTS[mode], 1, 1, 1, true);
+		-- The hold lengths as set now.
+		local ticks = (mode == "hold" and ns.GetHoldTicks()) or (mode == "long" and ns.GetHold2Ticks()) or nil;
+		GameTooltip:AddLine(ticks and SLOT_HINTS[mode]:format(HoldSeconds(ticks)) or SLOT_HINTS[mode], 1, 1, 1, true);
 		GameTooltip:AddLine("Click (A) to choose, or drag one here. Right-click to clear (or Clear in the list).", 0.6, 0.6, 0.6, true);
 		GameTooltip:Show();
 	end);
@@ -290,11 +297,9 @@ local function CreateHoldSlider(parent, bottom, key, label, tooltip)
 	local slider = CreateFrame("Frame", nil, parent, "MinimalSliderWithSteppersTemplate");
 	slider:SetSize(170, 20);
 	slider:SetPoint("BOTTOMLEFT", 330, bottom);
-	local min = key == "holdTicks" and ns.MIN_HOLD_TICKS or ns.MIN_HOLD_TICKS + 2;
+	local min = key == "holdTicks" and ns.MIN_HOLD_TICKS or ns.MIN_HOLD_TICKS + ns.MIN_HOLD_GAP;
 	local max = key == "holdTicks" and ns.MAX_HOLD_TICKS or ns.MAX_HOLD2_TICKS;
-	slider:Init(min, min, max, max - min, { [MinimalSliderWithSteppersMixin.Label.Right] = function(ticks)
-		return ("~%.1f s"):format(ticks * 0.2);
-	end });
+	slider:Init(min, min, max, max - min, { [MinimalSliderWithSteppersMixin.Label.Right] = HoldSeconds });
 	slider:RegisterCallback(MinimalSliderWithSteppersMixin.Event.OnValueChanged, function(_, ticks)
 		ticks = math.floor(ticks + 0.5);
 		local current = key == "holdTicks" and ns.GetHoldTicks() or ns.GetHold2Ticks();

@@ -51,10 +51,17 @@ For a Tap of each kind (spell, item, toy, mount, macro that casts a spell, macro
 - [ ] Hold: one rumble and "Release for ..." with the action's icon after it (small, text height), then the
   Hold action on release. **verify**
 - [ ] Long hold: two rumbles, then the Long hold action.
+- [ ] Options > Combat > Press and Hold Casting on: holding a button without a gesture (an instant spell) casts
+      it again and again, and letting go stops it; on a gesture's button a quick press casts the Tap once and a
+      hold arms Hold / Long hold as usual - the Tap never repeats. With `/gestures debug`, each press prints
+      one "down" and one "up". **verify**
 - [ ] While held, the button's icon is the Hold action's, then the Long hold action's; on release it's the
   gesture's own icon again (or the slot's, for a gesture without one). Also in combat, and after letting go
   following a bar or page switch. **verify**
 - [ ] A ranked spell on the bar at another rank still triggers the gesture.
+- [ ] Change a bound gesture's Tap (picker, or drag onto the Tap box): its crossbar button shows the new Tap
+      at once, "<name>: new Tap on 1 crossbar button" shows, and tap / hold work without Bind. Also after
+      clearing the Tap (X) and choosing another. Other buttons holding the old Tap don't change. **verify**
 - [ ] A macro Tap: choosing it, binding it and using it work (this relies on `GetMacroIndexByName`). **verify**
 - [ ] Hold a gesture, press and release another crossbar button, release the gesture: both act. **verify**
 - [ ] Hold a gesture, switch bars (L1 / R1) or pages (both shoulders + D-pad left / right) before letting
@@ -74,7 +81,16 @@ For a Tap of each kind (spell, item, toy, mount, macro that casts a spell, macro
       do its holds.
 - [ ] Put the gesture's Tap spell on another button from the spellbook or the game's bind screen: that
       button shows the spell's own icon and casts on press, no hold.
-- [ ] Move a bound button's action with the crossbar's edit mode: the gesture moves with it. **verify**
+- [ ] Move a bound button's action with the crossbar's edit mode: the gesture moves with it. Move one
+      gesture's button onto another gesture's, then put the displaced action somewhere: both gestures keep
+      their buttons. Undo puts it back as the gesture. Unbind (clear) a held gesture action and leave edit
+      mode: that gesture is off the crossbar, and `/gestures test` lists it as cleared. **verify**
+- [ ] With the mouse: drag one gesture's button onto another's and the displaced action back - both stay
+      gestures. **verify**
+- [ ] Dual spec: switch spec - the first spec's gesture buttons act as the other spec's plain buttons. On the
+      other spec, put something else on one of those buttons, bind another gesture to one, and move one in
+      edit mode; switch back - the first spec's gestures are all on their buttons and work. `/gestures test`
+      on either spec counts the other spec's buttons as "showing something else". **verify**
 - [ ] Switch talent spec and back (if your character has two): bound gestures work again on return. **verify**
 - [ ] Update from 1.0.x on a character with gestures set up: every button that held a Tap is still the
       gesture. **verify**

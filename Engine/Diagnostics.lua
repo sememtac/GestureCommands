@@ -2,7 +2,7 @@
 
 local _, ns = ...;
 local Engine = ns.Engine;
-local header = ns.header;
+local header = Engine.header;
 
 local function GetBarName(bar)
 	local pageUnit = Engine.GetPageUnit();
@@ -24,7 +24,7 @@ local function OnPressActionButton(_, index, _, down)
 	local slot = button and button:GetID();
 	local kind, id, subType = GetActionInfo(slot or 0);
 	ns.Print(("press: button %d on %s, hooked=%s, slot=%s, action=%s %s %s"):format(index, GetBarName(bar),
-		tostring(button and ns.wrapped[button] == true), tostring(slot), tostring(kind), tostring(id), tostring(subType or "")));
+		tostring(button and Engine.wrapped[button] == true), tostring(slot), tostring(kind), tostring(id), tostring(subType or "")));
 end
 
 ns.On("PLAYER_LOGIN", function()
@@ -48,14 +48,34 @@ function ns.RunTest()
 		for _, mode in ipairs({ "trigger", "hold", "long" }) do
 			table.insert(parts, ns.MODE_LABELS[mode] .. ": " .. tostring((ns.GetActionDisplay(gesture[mode])) or "-"));
 		end
-		local slots = 0;
-		for _, info in ipairs(ns.GetCrossbarButtons()) do
-			if Engine.GetSlotGesture(info.button:GetID()) == gesture then
-				slots = slots + 1;
+		-- The buttons it's bound to, on every page; one showing something else is another talent spec's bars,
+		-- or its Tap was replaced there without the gesture knowing (Bind it again).
+		local bound, elsewhere = 0, 0;
+		for slot in pairs(gesture.slots or {}) do
+			bound = bound + 1;
+			if not (gesture.trigger and Engine.SlotHoldsTrigger(slot, gesture.trigger)) then
+				elsewhere = elsewhere + 1;
 			end
 		end
-		ns.Print(("%d. %s  (on %d crossbar slot%s of this page)%s"):format(index, table.concat(parts, ", "), slots,
-			slots == 1 and "" or "s", ns.conflicts and ns.conflicts[index] and " - same Tap as another gesture!" or ""));
+		local where;
+		if bound == 0 then
+			where = "not on the crossbar - Bind it";
+		else
+			where = ("on %d button%s"):format(bound, bound == 1 and "" or "s");
+			if elsewhere > 0 then
+				where = where .. (" - %d showing something else now (another spec's bars, or Bind it again)"):format(elsewhere);
+			end
+			if gesture.trigger and not Engine.IsAvailable(gesture.trigger) then
+				where = where .. " - its Tap isn't available to this character";
+			end
+		end
+		ns.Print(("%d. %s  (%s)%s"):format(index, table.concat(parts, ", "), where,
+			ns.conflicts and ns.conflicts[index] and " - same Tap as another gesture!" or ""));
+	end
+	-- The last times a gesture was taken off a crossbar button, and why (GestureSlots.lua).
+	for _, unbind in ipairs(db.unbinds or {}) do
+		ns.Print(("taken off a button: %s (slot %s) - %s%s"):format(tostring(unbind.gesture), tostring(unbind.slot),
+			tostring(unbind.why), unbind.at and (", " .. unbind.at) or ""));
 	end
 	local start = header:GetAttribute("tickcount") or 0;
 	C_Timer.After(2, function()

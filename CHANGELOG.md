@@ -1,5 +1,31 @@
 # Gesture Commands
 
+## 1.3.0
+
+- Changing a gesture's Tap puts the new one on the crossbar buttons the gesture is bound to, so it stays
+  there - no need to Bind it again. (A bound button showing something else, like another spec's bars, is
+  left alone.)
+- Fixed: moving a gesture's button with the crossbar's edit mode took the gesture off it (the button became
+  a plain spell). Swapping two gestures' buttons - in edit mode or with the mouse - now keeps both, and a
+  gesture on a macro that shows its spell keeps its button when moved too.
+- Fixed (dual spec): rearranging your other talent spec's crossbar, or binding a gesture there, took the
+  first spec's gestures off their buttons. Each spec's bars now keep their own gestures, even on the same
+  buttons.
+- `/gestures test` counts each gesture's buttons on every page (not just the one shown), points out any
+  showing something else right now - another spec's bars, or a gesture to Bind again - and lists the last
+  times a gesture was taken off a button, and why.
+- Fixed: the Hold and Long hold boxes' tooltips said "about 0.5 s" and "about 1.4 s" whatever lengths you
+  set; they show your lengths now.
+- Fixed: Bind with something on your cursor could put that on the crossbar instead; it now leaves the
+  button and your cursor alone and says why. Binding over another gesture's button always takes that
+  gesture off it.
+- Changing a gesture's Tap leaves your own macros alone: a bound button holding a macro that shows the old
+  Tap keeps the macro (Bind again to put the new Tap there).
+- Works alongside Blizzard's Press and Hold Casting: buttons without a gesture keep it, a gesture's button
+  keeps its own tap and hold (this was already so; now it's tested).
+- Fixed: with Press and Hold Casting on, a crossbar button still held when you pressed Bind could keep
+  casting after you let go of it (Bind took its release). Bind now takes only the press it binds with.
+
 ## 1.2.0
 
 - No more limit of 10 gestures. The list scrolls once it's longer than the window: with the mouse wheel or

@@ -42,7 +42,8 @@ or macro put on another button some other way - from the spellbook, your bags, o
 screen - is just that: its own icon, cast on press, no hold. So one spell can be a gesture on one button and
 a plain spell on another, and two gestures can share a Tap on different buttons. Moving a bound button's
 action to another slot (with the cursor, or the crossbar's edit mode) takes the gesture with it; putting
-something else on it unbinds it. Gesture Commands doesn't create macros.
+something else on it unbinds it. Changing a gesture's Tap puts the new one on the buttons it's bound to, so
+there's no need to Bind it again. Gesture Commands doesn't create macros.
 
 ### With a controller
 
@@ -69,7 +70,7 @@ highlight, A selects, X clears a box, B closes; LT / RT don't reach it) - and pl
 |---|---|
 | `/gestures` | Open the setup window |
 | `/gestures on` / `off` | Turn it on (the default) or off. `off` returns your buttons to normal immediately |
-| `/gestures test` | Check your gestures, where their Tap actions are on the crossbar, and the hold timing |
+| `/gestures test` | Check your gestures, where their Tap actions are on the crossbar, the hold timing, and the last times a gesture was taken off a button (and why) |
 | `/gestures hold 4` / `hold2 9` | Hold / long-hold length in steps of about 0.2 s: hold 2-10, long hold 2 more up to 20 (defaults 3 and 7) |
 | `/gestures minimap` | Hide or show the minimap button (drag it to move it around the minimap) |
 | `/gestures padnav own` / `blizzard` | Controller navigation of the window: its own, or the game's (the default) |
@@ -83,6 +84,13 @@ highlight, A selects, X clears a box, B closes; LT / RT don't reach it) - and pl
 - **Taps act on release**, so a tap has a tiny delay compared with a normal button.
 - **Hold timing is approximate**: secure game code has no clock, so holds are counted in game updates of
   about 0.2 s and can arm slightly early in very busy combat.
+- **Dual spec**: each talent spec has its own bars. A gesture stays on the buttons you bound it to on its
+  spec; on the other spec's bars those buttons do what that spec put there, and you can bind other gestures
+  to them. Changing a gesture's Tap updates its buttons on the spec you're on - on the other spec, Bind it
+  again.
+- **Blizzard's Press and Hold Casting** (Options > Combat) and gestures live side by side: buttons without a
+  gesture keep it (hold to cast again and again), while a gesture's button keeps its own tap / hold - holding
+  it never repeats the Tap.
 - Gestures can only be edited out of combat; using them works in combat.
 - **Coming from Totem Commands?** Open the window and press **Switch from Totem Commands**: it sets up the
   same totem gesture (Tap Call of the Elements, Hold Totemic Recall, Long hold Totemic Call) with your hold

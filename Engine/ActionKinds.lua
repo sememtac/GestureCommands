@@ -23,7 +23,6 @@ Engine.ActionKinds = KINDS;
 local function Register(name, kind)
 	KINDS[name] = kind;
 end
-Engine.RegisterActionKind = Register;
 
 Register("spell", {
 	canTap = true,
@@ -247,11 +246,18 @@ function Engine.SlotHoldsTrigger(slot, trigger)
 	return Engine.SlotHolds(trigger, Engine.ReadSlot(slot));
 end
 
--- Whether the cursor holds this Tap (picked up from a slot or a window).
+-- Whether the cursor holds this Tap (picked up from a slot or a window). As on a slot, a macro counts as the
+-- spell or item it shows, and a mount's spell as the mount.
 function Engine.CursorHoldsTrigger(trigger)
 	local action = ns.ReadCursor();
 	if not action or not trigger then
 		return false;
+	end
+	if action.kind == "macro" and trigger.kind ~= "macro" then
+		action = Engine.ResolveShown(action) or action;
+	end
+	if trigger.kind == "mount" and action.kind == "spell" then
+		return action.id ~= nil and action.id == (select(2, C_MountJournal.GetMountInfoByID(trigger.id)));
 	end
 	if trigger.kind == "spell" and action.kind == "spell" then
 		return action.id == trigger.id or (action.name ~= nil and action.name == (C_Spell.GetSpellName(trigger.id) or trigger.name));

@@ -6,7 +6,7 @@
 
 local _, ns = ...;
 local Engine = ns.Engine;
-local header = ns.header;
+local header = Engine.header;
 
 local publishedAttributes = {};
 local keyOwners = {}; -- "slot:<n>" -> gesture number, from the last Publish
@@ -81,7 +81,8 @@ function ns.Publish()
 	header:SetAttribute("hold2Ticks", ns.GetHold2Ticks());
 	header:SetAttribute("debug", db.debug == true);
 	header:SetAttribute("enabled", enabled);
-	ns.RefreshCrossbarLabels();
+	Engine.NoteShownGestures();
+	Engine.RefreshCrossbarLabels();
 	if ns.OnPublished then
 		ns.OnPublished();
 	end
@@ -103,7 +104,7 @@ function ns.SetEnabled(enabled)
 end
 
 -- Publish after login (a frame later, so Blizzard's gamepad bars finish their own setup first), and again
--- whenever spells, slots, forms or macros change or combat ends (debounced).
+-- whenever spells, slots, forms, macros or the talent spec change or combat ends (debounced).
 local loggedIn, publishQueued = false, false;
 
 ns.On("PLAYER_LOGIN", function()
@@ -122,6 +123,6 @@ local function QueuePublish()
 	end);
 end
 for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED", "UPDATE_SHAPESHIFT_FORMS",
-	"ACTIONBAR_SLOT_CHANGED", "UPDATE_MACROS" }) do
+	"ACTIONBAR_SLOT_CHANGED", "UPDATE_MACROS", "ACTIVE_TALENT_GROUP_CHANGED" }) do
 	ns.On(event, QueuePublish);
 end

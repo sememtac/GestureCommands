@@ -4,7 +4,7 @@
 
 local _, ns = ...;
 local Engine = ns.Engine;
-local header = ns.header;
+local header = Engine.header;
 
 local RUMBLE_INTENSITY, RUMBLE_TIME, DOUBLE_RUMBLE_GAP = 0.5, 0.15, 0.25;
 
@@ -21,7 +21,7 @@ local feedback = CreateFrame("Frame");
 feedback:SetScript("OnUpdate", function()
 	local placeSlot = header:GetAttribute("placeSlot");
 	if placeSlot and ns.IsPlacing() and not InCombatLockdown() then
-		ns.FinishPlacing(placeSlot);
+		Engine.FinishPlacing(placeSlot);
 	end
 
 	local debugSeq = header:GetAttribute("debugSeq") or 0;

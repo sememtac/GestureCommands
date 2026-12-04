@@ -19,6 +19,17 @@ local function SetRegion(region, method, value)
 	settingRegion = false;
 end
 
+-- The icon we show on a crossbar button instead of Blizzard's: while a hold stage is armed, the icon of the
+-- action it will cast (unless the button now shows another slot - the page changed); else its gesture's own
+-- icon. Nil: Blizzard's.
+local function OurIcon(button, slot, gesture)
+	local held = heldIcons[button];
+	if held and held.slot == slot then
+		return held.icon;
+	end
+	return gesture and gesture.icon;
+end
+
 local function OnIconSet(texture)
 	if settingRegion then
 		return;
@@ -27,9 +38,7 @@ local function OnIconSet(texture)
 	local slot = Engine.GetButtonSlot(button);
 	local gesture = Engine.GetSlotGesture(slot);
 	shownIcons[button] = gesture and gesture.icon;
-	-- Mid-hold, unless the button now shows another slot (page changed).
-	local held = heldIcons[button];
-	local icon = (held and held.slot == slot and held.icon) or shownIcons[button];
+	local icon = OurIcon(button, slot, gesture);
 	if icon then
 		SetRegion(texture, "SetTexture", icon);
 	end
@@ -59,15 +68,14 @@ function Engine.ShowHeldIcon(button, icon)
 		SetRegion(button.icon, "SetTexture", icon);
 	elseif heldIcons[button] then
 		heldIcons[button] = nil;
-		local gesture = Engine.GetSlotGesture(slot);
-		SetRegion(button.icon, "SetTexture", gesture and gesture.icon or C_ActionBar.GetActionTexture(slot));
+		SetRegion(button.icon, "SetTexture", OurIcon(button, slot, Engine.GetSlotGesture(slot)) or C_ActionBar.GetActionTexture(slot));
 	end
 end
 
-function ns.RefreshCrossbarLabels()
+function Engine.RefreshCrossbarLabels()
 	-- Hooked once there is a gesture: any gesture's hold shows its action's icon.
 	if #ns.DB().gestures > 0 then
-		for _, info in ipairs(ns.GetCrossbarButtons()) do
+		for _, info in ipairs(Engine.GetCrossbarButtons()) do
 			local button = info.button;
 			if button.icon and not regionButtons[button.icon] then
 				regionButtons[button.icon] = button;
@@ -83,17 +91,14 @@ function ns.RefreshCrossbarLabels()
 		local slot = Engine.GetButtonSlot(button);
 		local gesture = Engine.GetSlotGesture(slot);
 		if region == button.icon then
-			local icon = gesture and gesture.icon;
-			local held = heldIcons[button];
-			if held and held.slot == slot then
-				SetRegion(region, "SetTexture", held.icon);
-			elseif icon then
+			local icon = OurIcon(button, slot, gesture);
+			if icon then
 				SetRegion(region, "SetTexture", icon);
 			elseif shownIcons[button] then
 				-- No longer a gesture with an icon: back to the action's own.
 				SetRegion(region, "SetTexture", C_ActionBar.GetActionTexture(slot));
 			end
-			shownIcons[button] = icon;
+			shownIcons[button] = gesture and gesture.icon;
 		else
 			local name = gesture and gesture.name;
 			if name then

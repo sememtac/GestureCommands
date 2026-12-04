@@ -55,23 +55,41 @@ function EditMacro() error("the addon must not edit macros") end
 MAX_ACCOUNT_MACROS = 0 -- every test macro counts as a character macro
 function DeleteMacro(x) assert(not world.combat); table.remove(MACROS, macroIndex(x)) end
 function PickupMacro(i) world.cursor = { "macro", i } end
-C_ActionBar = { PutActionInSlot = function(slot)
-	assert(not world.combat, "placing in combat")
-	local c = world.cursor
-	if c and c[1] == "macro" then
+-- What picking up a slot's action puts on the cursor.
+local function cursorFor(a)
+	if not a then return nil end
+	if a[1] == "spell" then return { "spell", 1, "spell", a[2] } end
+	if a[1] == "item" then return { "item", a[2] } end
+	if a[1] == "summonmount" then return { "mount", a[2] } end
+	if a[1] == "macro" then return { "macro", macroIndex(a.name) } end
+end
+-- What placing the cursor's action puts in a slot.
+local function actionFromCursor(c)
+	if not c then return nil end
+	if c[1] == "macro" then
 		local spell = GetMacroSpell(c[2])
-		world.actions[slot] = spell and { "macro", spell, "spell", name = MACROS[c[2]].name } or { "macro", 0, "", name = MACROS[c[2]].name }
-	elseif c and c[1] == "spell" then
-		world.actions[slot] = { "spell", c[4] }
-	elseif c and c[1] == "item" then
-		world.actions[slot] = { "item", c[2] }
-	elseif c and c[1] == "mount" then
-		world.actions[slot] = { "summonmount", c[2] }
+		return spell and { "macro", spell, "spell", name = MACROS[c[2]].name } or { "macro", 0, "", name = MACROS[c[2]].name }
 	end
-	world.cursor = nil
-	-- As in the game, both synchronous.
+	if c[1] == "spell" then return { "spell", c[4] } end
+	if c[1] == "item" then return { "item", c[2] } end
+	if c[1] == "mount" then return { "summonmount", c[2] } end
+end
+-- PickupAction / PlaceAction, as in the game: the cursor and the slot swap - placing on a slot that holds
+-- something puts that on the cursor, picking up with something on the cursor places it. The events fire
+-- at once here (withLateEvents below holds them back, the other way the game could deliver them).
+local function swapCursorAndSlot(slot)
+	assert(not world.combat, "moving actions in combat")
+	local c, displaced = world.cursor, world.actions[slot]
+	if not (c or displaced) then return end
+	world.actions[slot] = actionFromCursor(c)
+	world.cursor = cursorFor(displaced)
 	world.fire("ACTIONBAR_SLOT_CHANGED", slot)
 	world.fire("CURSOR_CHANGED")
+end
+PickupAction, PlaceAction = swapCursorAndSlot, swapCursorAndSlot
+C_ActionBar = { PutActionInSlot = function(slot)
+	assert(not world.combat, "placing in combat")
+	if world.cursor then swapCursorAndSlot(slot) end
 end }
 function C_ActionBar.GetActionTexture(slot)
 	local a = world.actions[slot]
@@ -269,6 +287,8 @@ check(world.casts[1] == "spell:Totemic Recall" and world.casts[2] == "spell:Heal
 	"two gestures with the same Tap on different buttons: each casts its own hold")
 bind(twin, B[1])
 check(header.attrs["g:slot:" .. B[1].id] == twin and not GestureCommandsCharDB.gestures[1].slots[B[1].id], "binding a gesture over another's slot takes it over")
+local lastUnbind = GestureCommandsCharDB.unbinds and GestureCommandsCharDB.unbinds[#GestureCommandsCharDB.unbinds]
+check(lastUnbind and lastUnbind.slot == B[1].id and lastUnbind.why == "another gesture was bound there", "...noted as another gesture bound there")
 bind(1, B[1])
 call(ns.RemoveGesture, twin); world.actions[twinButton.id] = nil
 
@@ -495,6 +515,7 @@ local doomed = call(ns.AddGesture, { trigger = { kind = "spell", id = 331, name 
 call(ns.PickupGesture, doomed)
 call(ns.RemoveGesture, doomed)
 dropOn(moveTo)
+emptyCursor() -- what the drop swapped off the button (the player would put it somewhere)
 check(header.attrs["g:slot:" .. moveTo.id] == mover, "a gesture deleted mid-drag: dropping it doesn't unbind another gesture's button")
 call(ns.RemoveGesture, mover); world.actions[moveFrom.id], world.actions[moveTo.id] = nil, nil
 for _, index in ipairs({ toy, panic, horse }) do call(ns.RemoveGesture, index) end
@@ -601,14 +622,317 @@ world.casts = {}
 press(target6, 1)
 check(last() == "slot:spell:66842", "...and the slot's next press works")
 
+-- A button held from before Bind, let go between the bind's press and its release: the bind's release is
+-- still taken (with the mouse it acts on release - it would cast the action just put there).
+local target7 = bars.rightBar.buttons[2]
+world.actions[target7.id] = nil
+click(B[5], "LeftButton", true)
+call(ns.StartPlacing, 1)
+world.casts = {}
+world.click(target7, "LeftButton", true, true); poll()
+click(B[5], "LeftButton", false); poll()
+world.click(target7, "LeftButton", false, true); poll()
+check(#world.casts == 0 and world.actions[target7.id] and world.actions[target7.id][2] == 66842,
+	"a button let go between the bind's press and release: the bind's release still casts nothing")
+world.actions[target7.id] = nil; GestureCommandsCharDB.gestures[1].slots[target7.id] = nil; call(ns.Publish)
+-- Something on the cursor when the bind's press comes: not swapped onto the crossbar, not dropped.
+local target8 = bars.rightBar.buttons[2]
+world.actions[target8.id] = { "spell", 331 }
+call(ns.StartPlacing, 1)
+world.cursor = { "item", 5512 }
+wipe(printed)
+click(target8, "LeftButton", true); poll(); click(target8, "LeftButton", false); poll()
+check(world.actions[target8.id][2] == 331 and world.cursor and world.cursor[2] == 5512 and printed[#printed]:find("cursor"),
+	"bind's press with something on the cursor: the slot and the cursor are left as they are, and that's said")
+world.cursor = nil; world.actions[target8.id] = nil
+
+-- ---- Blizzard's Press and Hold Casting (CVar ActionButtonUseKeyHeldSpell) -------------------------------
+-- With it on, a press of an action button holds its slot (the game casts it again and again) until the
+-- release. Buttons without a gesture keep that; a gesture's button never holds: a tap casts once, a hold
+-- casts the Hold action.
+world.pressAndHoldCVar = true
+world.casts = {}
+click(B[5], "LeftButton", true); poll()
+check(world.held[B[5].id] and last() == "slot:spell:331", "press and hold casting: a button without a gesture holds its spell while pressed")
+click(B[5], "LeftButton", false); poll()
+check(not world.held[B[5].id], "...and its release stops it")
+world.casts = {}
+press(B[1], 1)
+check(#world.casts == 1 and last() == "slot:spell:66842" and next(world.held) == nil, "a gesture's tap: cast once, on release, nothing held")
+world.casts = {}
+press(B[1], 4)
+check(#world.casts == 1 and last() == "spell:Healing Wave" and next(world.held) == nil, "a gesture's hold: the Hold action once, nothing held")
+-- Another button pressed and released while a gesture is held: held and released as usual.
+click(B[1], "LeftButton", true)
+for _ = 1, 2 do tick(); poll() end
+click(B[5], "LeftButton", true); poll()
+check(world.held[B[5].id], "another button pressed mid-gesture: held as usual")
+click(B[5], "LeftButton", false); poll()
+click(B[1], "LeftButton", false); poll()
+check(next(world.held) == nil, "...and released as usual")
+-- A button still held when Bind starts: its release isn't the bind's press, so it still reaches Blizzard.
+click(B[5], "LeftButton", true); poll()
+call(ns.StartPlacing, 1)
+click(B[5], "LeftButton", false); poll()
+check(not world.held[B[5].id] and ns.IsPlacing(), "a button held when Bind starts: its release still stops the held spell; Bind waits on")
+call(ns.CancelPlacing)
+-- Likewise a gesture's button held when Bind starts: its release is still the gesture's (a tap here).
+world.casts = {}
+click(B[1], "LeftButton", true); poll()
+call(ns.StartPlacing, 1)
+click(B[1], "LeftButton", false); poll()
+check(#world.casts == 1 and last() == "slot:spell:66842" and ns.IsPlacing(), "a gesture's button held when Bind starts: its release is its tap; Bind waits on")
+call(ns.CancelPlacing)
+world.pressAndHoldCVar = false
+
+-- ---- changing a bound gesture's Tap ---------------------------------------------------------------------
+-- The new Tap goes on the buttons the gesture is bound to, in place of the old one (the way Bind puts it
+-- there), so the gesture stays on them: no Bind again.
+local swapButton, spareButton, otherSpecButton = bars.rightBar.buttons[6], bars.rightBar.buttons[7], bars.rightBar.buttons[8]
+local secondButton = bars.rightBar.buttons[5]
+local swap = call(ns.AddGesture, { trigger = { kind = "spell", id = 403, name = "Lightning Bolt" }, hold = { kind = "spell", id = 36936 } })
+local swapGesture = GestureCommandsCharDB.gestures[swap]
+bind(swap, swapButton)
+bind(swap, secondButton)                                  -- on two buttons
+placeOwn(spareButton, { "spell", 529 })                  -- the old Tap on a button it isn't bound to
+swapGesture.slots[otherSpecButton.id] = true              -- bound, showing something else (another spec's bars)
+world.actions[otherSpecButton.id] = { "item", 5512 }
+call(ns.Publish)
+check(header.attrs["g:slot:" .. swapButton.id] == swap and world.actions[swapButton.id][2] == 529, "Tap change: bound to its button to start with")
+local puts, putActionInSlotOnce = 0, C_ActionBar.PutActionInSlot
+C_ActionBar.PutActionInSlot = function(slot) puts = puts + 1; putActionInSlotOnce(slot) end
+wipe(messages)
+call(ns.SetGestureAction, swap, "trigger", { kind = "spell", id = 331, name = "Healing Wave" })
+check(world.actions[swapButton.id][1] == "spell" and world.actions[swapButton.id][2] == 331 and swapGesture.slots[swapButton.id]
+	and header.attrs["g:slot:" .. swapButton.id] == swap, "a new Tap goes on the gesture's button, which stays the gesture's")
+check(world.actions[secondButton.id][2] == 331 and header.attrs["g:slot:" .. secondButton.id] == swap, "...on each of its buttons")
+check(puts == 2 and world.cursor == nil, "...through the cursor, left empty (the old Tap each swap picks up is dropped)")
+check(messages[#messages] and messages[#messages]:find("2 crossbar buttons"), "...and says so")
+check(world.actions[spareButton.id][2] == 529 and header.attrs["g:slot:" .. spareButton.id] == nil, "the old Tap on a button the gesture isn't bound to stays")
+check(world.actions[otherSpecButton.id][1] == "item" and swapGesture.slots[otherSpecButton.id], "a bound button showing something else is left as it is, still bound")
+world.casts = {}
+press(swapButton, 1); press(swapButton, 4)
+check(world.casts[1] == "slot:spell:331" and world.casts[2] == "spell:Totemic Recall", "...and it works at once: tap = the new Tap, hold as before")
+-- Another rank of the spell on the button: nothing to move.
+call(ns.SetGestureAction, swap, "trigger", { kind = "spell", id = 403, name = "Lightning Bolt" })
+puts = 0
+call(ns.SetGestureAction, swap, "trigger", { kind = "spell", id = 529, name = "Lightning Bolt" })
+check(puts == 0 and header.attrs["g:slot:" .. swapButton.id] == swap, "another rank of the spell on its button: nothing to move")
+-- Cleared, then chosen again: the button still had the old Tap, so the new one goes there.
+call(ns.SetGestureAction, swap, "trigger", nil)
+check(header.attrs["g:slot:" .. swapButton.id] == nil and world.actions[swapButton.id][2] == 529, "Tap cleared: its button keeps the spell, not a gesture meanwhile")
+call(ns.SetGestureAction, swap, "trigger", { kind = "toy", id = 54452 })
+check(world.actions[swapButton.id][1] == "item" and world.actions[swapButton.id][2] == 54452 and header.attrs["g:slot:" .. swapButton.id] == swap
+	and swapGesture.previousTrigger == nil, "cleared, then chosen again: the new Tap still goes on its button")
+-- A Tap that can't go on the cursor: the button keeps the old one, and the next Tap still replaces it.
+wipe(printed)
+call(ns.SetGestureAction, swap, "trigger", { kind = "macro", name = "Gone" })
+check(world.actions[swapButton.id][2] == 54452 and header.attrs["g:slot:" .. swapButton.id] == nil and printed[#printed]:find("Bind it again"),
+	"a Tap that can't be put on its button: the old one stays there, and Bind again is asked for")
+call(ns.SetGestureAction, swap, "trigger", { kind = "spell", id = 331, name = "Healing Wave" })
+check(world.actions[swapButton.id][2] == 331 and header.attrs["g:slot:" .. swapButton.id] == swap, "...and the next Tap chosen still replaces it")
+-- Something on the cursor: not dropped for this; the player is asked to Bind again.
+world.cursor = { "item", 5512 }
+wipe(printed)
+call(ns.SetGestureAction, swap, "trigger", { kind = "spell", id = 403, name = "Lightning Bolt" })
+check(world.cursor and world.cursor[2] == 5512 and world.actions[swapButton.id][2] == 331 and printed[#printed]:find("Bind it again"),
+	"something on the cursor: left there, the button keeps its Tap, Bind again asked for")
+world.cursor = nil
+call(ns.SetGestureAction, swap, "trigger", { kind = "spell", id = 331, name = "Healing Wave" })
+-- A bound button holding your own macro that shows the old Tap: the macro is yours - it stays, and Bind again
+-- is asked for.
+local macroButton = bars.bottomBar.buttons[8]
+local macroG = call(ns.AddGesture, { trigger = { kind = "spell", id = 403, name = "Lightning Bolt" } })
+world.cursor = { "macro", macroIndex("Bolt") }; PlaceAction(macroButton.id); ClearCursor()
+GestureCommandsCharDB.gestures[macroG].slots = { [macroButton.id] = true }; call(ns.Publish)
+check(header.attrs["g:slot:" .. macroButton.id] == macroG, "setup: a spell gesture on a button holding your macro that shows the spell")
+wipe(printed)
+call(ns.SetGestureAction, macroG, "trigger", { kind = "spell", id = 331, name = "Healing Wave" })
+check(world.actions[macroButton.id][1] == "macro" and world.actions[macroButton.id].name == "Bolt" and (printed[#printed] or ""):find("Bind it again"),
+	"changing the Tap of a gesture on your macro's button: the macro stays there, and Bind again is asked for")
+call(ns.RemoveGesture, macroG); world.actions[macroButton.id] = nil; call(ns.Publish)
+-- In combat (the window doesn't allow it, but): nothing placed until the fight ends.
+world.combat = true
+call(ns.SetGestureAction, swap, "trigger", { kind = "spell", id = 403, name = "Lightning Bolt" })
+check(world.actions[swapButton.id][2] == 331, "Tap changed in combat: nothing placed in combat")
+world.combat = false
+fire("PLAYER_REGEN_ENABLED"); runTimers()
+check(world.actions[swapButton.id][2] == 529 and header.attrs["g:slot:" .. swapButton.id] == swap, "...it goes on the button when the fight ends")
+C_ActionBar.PutActionInSlot = putActionInSlotOnce
+call(ns.RemoveGesture, swap)
+world.actions[swapButton.id], world.actions[spareButton.id], world.actions[otherSpecButton.id], world.actions[secondButton.id] = nil, nil, nil, nil
+call(ns.Publish)
+
+-- ---- moving bound buttons: the crossbar's edit mode, and the mouse -----------------------------------------
+-- The game might deliver the slot and cursor events after the call that caused them returns: run fn with
+-- them held back, then delivered in order.
+local function withLateEvents(fn)
+	local queue, fireNow = {}, W.fireEvent
+	W.fireEvent = function(...) queue[#queue + 1] = { ... } end
+	world.fire = W.fireEvent
+	fn()
+	W.fireEvent, world.fire = fireNow, fireNow
+	for _, event in ipairs(queue) do fireNow(unpack(event)) end
+end
+-- The crossbar's edit mode (Blizzard's ActionBarEditFrame.lua), shown while moving: it picks an action up and
+-- clears the cursor, keeping how to pick it up again (held); placing picks it up again and PlaceAction's it,
+-- after picking up and clearing whatever the target holds - which it then holds in turn (returned).
+GamepadActionBarEditFrame = W.CreateFrame("Frame", "GamepadActionBarEditFrame")
+GamepadActionBarEditFrame:Hide()
+local function editPickup(slot)
+	ClearCursor(); PickupAction(slot)
+	local held = { GetCursorInfo() }
+	ClearCursor()
+	return held[1] and held or nil
+end
+local function editPlace(held, slot)
+	local displaced = world.actions[slot] and editPickup(slot)
+	ClearCursor(); world.cursor = held; W.fireEvent("CURSOR_CHANGED")
+	PlaceAction(slot); ClearCursor()
+	return displaced
+end
+local function closeEditMode() GamepadActionBarEditFrame:Hide(); poll(); world.time = world.time + 2; poll(); runTimers() end
+-- The gesture published for a button (publishing first: an earlier test dropped the queued publish's timer).
+local function slotGesture(button) call(ns.Publish); return header.attrs["g:slot:" .. button.id] end
+local editA, editB, editC, editD = bars.bottomBar.buttons[5], bars.bottomBar.buttons[6], bars.bottomBar.buttons[8], bars.rightBar.buttons[2]
+local healG = call(ns.AddGesture, { trigger = { kind = "spell", id = 331, name = "Healing Wave" }, hold = { kind = "spell", id = 36936 } })
+local stoneG = call(ns.AddGesture, { trigger = { kind = "item", id = 5512 }, hold = { kind = "spell", id = 900001 } })
+bind(healG, editA); bind(stoneG, editB)
+check(slotGesture(editA) == healG and slotGesture(editB) == stoneG, "edit mode: two gestures on their buttons to start with")
+GamepadActionBarEditFrame:Show()
+local held = editPickup(editA.id)
+for _ = 1, 30 do poll(); runTimers() end                   -- frames pass while choosing where to put it
+editPlace(held, editC.id); runTimers()
+check(slotGesture(editC) == healG and slotGesture(editA) == nil, "edit mode: a gesture's button moved to an empty slot - the gesture goes with it")
+held = editPickup(editC.id)
+local displaced = editPlace(held, editB.id); runTimers()
+check(slotGesture(editB) == healG, "edit mode: moved onto another gesture's button - it goes with it")
+editPlace(displaced, editD.id); runTimers()
+check(slotGesture(editD) == stoneG, "...and the gesture whose action that displaced goes where that action is put (a swap keeps both)")
+held = editPickup(editD.id)
+editPlace(held, editD.id); runTimers()
+check(slotGesture(editD) == stoneG, "edit mode: picked up and put back (undo) - still the gesture's")
+editPickup(editD.id)                                        -- held, then cleared off the bars (Unbind)
+closeEditMode()
+placeOwn(editD, { "item", 5512 }); runTimers()
+check(slotGesture(editD) == nil and not GestureCommandsCharDB.gestures[stoneG].slots[editD.id],
+	"edit mode: an action cleared off the bars takes its gesture off; the item put back later is just the item")
+check(GestureCommandsCharDB.unbinds and #GestureCommandsCharDB.unbinds > 0 and GestureCommandsCharDB.unbinds[#GestureCommandsCharDB.unbinds].slot == editD.id,
+	"...and that's noted for /gestures test")
+-- Events delivered late: the same moves.
+bind(stoneG, editD)
+GamepadActionBarEditFrame:Show()
+withLateEvents(function() held = editPickup(editB.id) end)
+withLateEvents(function() editPlace(held, editA.id) end); runTimers()
+check(slotGesture(editA) == healG, "edit mode, events delivered late: a gesture's button moved - the gesture goes with it")
+withLateEvents(function() held = editPickup(editA.id) end)
+withLateEvents(function() displaced = editPlace(held, editD.id) end)
+withLateEvents(function() editPlace(displaced, editB.id) end); runTimers()
+check(slotGesture(editD) == healG and slotGesture(editB) == stoneG, "edit mode, events delivered late: a swap keeps both")
+closeEditMode()
+-- With the mouse: dragging one gesture's button onto another's, then the displaced action back - a swap.
+PickupAction(editD.id); PlaceAction(editB.id); PlaceAction(editD.id); runTimers()
+check(slotGesture(editB) == healG and slotGesture(editD) == stoneG, "mouse: swapping two gestures' buttons keeps both")
+-- Bind over another gesture's button (a different Tap), the events delivered late: that gesture comes off.
+withLateEvents(function() bind(stoneG, editB) end); runTimers()
+local lastNoted = GestureCommandsCharDB.unbinds[#GestureCommandsCharDB.unbinds]
+check(slotGesture(editB) == stoneG and not GestureCommandsCharDB.gestures[healG].slots[editB.id] and lastNoted.slot == editB.id
+	and lastNoted.why == "another gesture was bound there", "Bind over another gesture's button, events delivered late: that gesture comes off it")
+-- Two of a gesture's buttons picked up in edit mode, the first cleared off the bars: the second lands where it's
+-- put, and the first is noted as taken off.
+GamepadActionBarEditFrame:Show()
+editPickup(editB.id)                                         -- held, then cleared (Unbind): the bars don't change
+held = editPickup(editD.id)
+editPlace(held, editC.id); runTimers()
+closeEditMode()
+local clearedNoted = false
+for _, u in ipairs(GestureCommandsCharDB.unbinds) do if u.slot == editB.id and u.why:find("cleared off the bars", 1, true) then clearedNoted = true end end
+check(slotGesture(editC) == stoneG and clearedNoted, "two of a gesture's buttons moved in edit mode: the one put down lands, the one cleared off is noted")
+-- A spell gesture on a button holding a macro that shows the spell: moving it with the mouse keeps it too.
+local boltG = call(ns.AddGesture, { trigger = { kind = "spell", id = 403, name = "Lightning Bolt" } })
+check(macroIndex("Bolt") and GetMacroSpell(macroIndex("Bolt")) == 529, "setup: the Bolt macro shows Lightning Bolt")
+world.cursor = { "macro", macroIndex("Bolt") }; PlaceAction(editC.id); ClearCursor()
+GestureCommandsCharDB.gestures[boltG].slots = { [editC.id] = true }; call(ns.Publish)
+check(slotGesture(editC) == boltG, "a spell gesture on a button holding a macro that shows the spell")
+PickupAction(editC.id); PlaceAction(editA.id); runTimers()
+check(slotGesture(editA) == boltG, "mouse: moving that macro button takes the gesture with it")
+for _, index in ipairs({ boltG, stoneG, healG }) do call(ns.RemoveGesture, index) end
+for _, button in ipairs({ editA, editB, editC, editD }) do world.actions[button.id] = nil end
+call(ns.Publish)
+
+-- ---- dual spec: each talent spec has its own bars, on the same slots ----------------------------------------
+-- Switching specs changes those slots by themselves (no cursor), a frame after anything the player did.
+local function switchSpec(actions)
+	world.time = world.time + 1
+	for slot, action in pairs(actions) do
+		world.actions[slot] = action or nil
+		fire("ACTIONBAR_SLOT_CHANGED", slot)
+	end
+	fire("ACTIVE_TALENT_GROUP_CHANGED", 2, 1)
+	runTimers()
+end
+local specButton, specOther = editA, editB
+local spec1G = call(ns.AddGesture, { trigger = { kind = "spell", id = 331, name = "Healing Wave" }, hold = { kind = "spell", id = 36936 } })
+bind(spec1G, specButton)
+switchSpec({ [specButton.id] = { "spell", 529 } })
+check(slotGesture(specButton) == nil and GestureCommandsCharDB.gestures[spec1G].slots[specButton.id], "dual spec: on the other spec's bars the gesture's button is a plain button, still bound")
+placeOwn(specButton, { "item", 5512 }); runTimers()
+check(GestureCommandsCharDB.gestures[spec1G].slots[specButton.id], "dual spec: putting something else on that button in the other spec keeps the first spec's gesture")
+local spec2G = call(ns.AddGesture, { trigger = { kind = "item", id = 5512 }, hold = { kind = "spell", id = 900001 } })
+bind(spec2G, specButton)
+check(slotGesture(specButton) == spec2G and GestureCommandsCharDB.gestures[spec1G].slots[specButton.id],
+	"dual spec: binding a gesture to that button in the other spec keeps the first spec's one too")
+GamepadActionBarEditFrame:Show()
+held = editPickup(specButton.id)
+editPlace(held, specOther.id); runTimers()
+closeEditMode()
+check(slotGesture(specOther) == spec2G and GestureCommandsCharDB.gestures[spec1G].slots[specButton.id],
+	"dual spec: moving the other spec's buttons in edit mode keeps the first spec's gesture")
+switchSpec({ [specButton.id] = { "spell", 331 }, [specOther.id] = false })
+check(slotGesture(specButton) == spec1G and slotGesture(specOther) == nil, "dual spec: back on the first spec, its gesture is on its button again")
+world.casts = {}
+press(specButton, 1); press(specButton, 4)
+check(world.casts[1] == "slot:spell:331" and world.casts[2] == "spell:Totemic Recall", "...and works")
+placeOwn(specButton, { "spell", 403 }); runTimers()
+check(not GestureCommandsCharDB.gestures[spec1G].slots[specButton.id], "...where putting something else on that button still takes it off")
+for _, index in ipairs({ spec2G, spec1G }) do call(ns.RemoveGesture, index) end
+for _, button in ipairs({ specButton, specOther }) do world.actions[button.id] = nil end
+call(ns.Publish)
+
 -- Slash commands.
 slash("hold 11"); check(printed[#printed]:find("must be 2 to 10"), "hold out of range rejected (2 to 10 ticks)")
 slash("hold2 21"); check(printed[#printed]:find("must be %d+ to 20"), "long hold out of range rejected (up to 20 ticks)")
 slash("hold 10"); check(header.attrs.holdTicks == 10 and header.attrs.hold2Ticks == 12, "hold 10 accepted; the long hold moves to 2 more")
 slash("hold 4"); check(header.attrs.holdTicks == 4, "hold setting published")
+-- The longest long hold arms before the engine drops a press it never saw released (the tick snippet's limit).
+local dropTicks
+for _, snippet in ipairs(ns.snippets) do dropTicks = dropTicks or tonumber(snippet.body:match("ticks > (%d+)")) end
+check(dropTicks and ns.MAX_HOLD2_TICKS < dropTicks, ("the longest long hold (%d ticks) arms before a held press is dropped (%s)"):format(ns.MAX_HOLD2_TICKS, tostring(dropTicks)))
+local unboundG = call(ns.AddGesture, { trigger = { kind = "spell", id = 331, name = "Healing Wave" } })
+local elsewhereG = call(ns.AddGesture, { trigger = { kind = "spell", id = 36936, name = "Totemic Recall" } })
+local elsewhereButton = bars.bottomBar.buttons[6]
+world.actions[elsewhereButton.id] = { "spell", 529 }
+GestureCommandsCharDB.gestures[elsewhereG].slots = { [elsewhereButton.id] = true }
+local goneMountG = call(ns.AddGesture, { trigger = { kind = "mount", id = 77, name = "Old Mount" } })
+local mountButton = bars.topBar.buttons[1]
+world.actions[mountButton.id] = { "summonmount", 77 }
+GestureCommandsCharDB.gestures[goneMountG].slots = { [mountButton.id] = true }
+call(ns.Publish)
+wipe(printed)
 slash("test"); for _ = 1, 12 do tick() end; runTimers()
+local function testLine(index) for _, l in ipairs(printed) do if l:find(" " .. index .. "%. Tap: ") then return l end end return "" end
+check(testLine(unboundG):find("not on the crossbar %- Bind it"), "test: a gesture on no button says to Bind it (" .. testLine(unboundG) .. ")")
+check(testLine(elsewhereG):find("on 1 button %- 1 showing something else now"), "test: a bound button showing something else is pointed out (" .. testLine(elsewhereG) .. ")")
+check(testLine(1):find("on %d+ buttons?") ~= nil and not testLine(1):find("this page", 1, true), "test: every page's buttons are counted, not just the one shown (" .. testLine(1) .. ")")
+check(testLine(goneMountG):find("its Tap isn't available", 1, true) and not testLine(goneMountG):find("something else", 1, true),
+	"test: a gesture whose Tap this character doesn't have says so, not 'Bind it again' (" .. testLine(goneMountG) .. ")")
+call(ns.RemoveGesture, goneMountG); call(ns.RemoveGesture, elsewhereG); call(ns.RemoveGesture, unboundG)
+world.actions[elsewhereButton.id], world.actions[mountButton.id] = nil, nil; call(ns.Publish)
 local sawTicks = false; for _, l in ipairs(printed) do if l:find("secure ticks: %d+ in 2 s %(working%)") then sawTicks = true end end
 check(sawTicks, "test reports the secure tick working")
+local unbindLines = 0; for _, l in ipairs(printed) do if l:find("taken off a button: .* %(slot %d+%) %- ") then unbindLines = unbindLines + 1 end end
+check(unbindLines == #GestureCommandsCharDB.unbinds and unbindLines > 0 and #GestureCommandsCharDB.unbinds <= 5,
+	"test lists the last times a gesture was taken off a button, and why - all that's kept (5)")
 
 fire("ADDON_ACTION_FORBIDDEN", "GestureCommands", "EnableGamePadStick()")
 check(printed[#printed]:find("Blizzard blocked EnableGamePadStick%(%) %(forbidden%)"), "reports which function Blizzard blocked")

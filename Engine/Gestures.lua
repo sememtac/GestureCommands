@@ -3,6 +3,7 @@
 -- (GestureSlots.lua).
 
 local _, ns = ...;
+local Engine = ns.Engine;
 
 local NAME_LENGTH = 16;
 local QUESTION_MARK_ICON = 134400; -- "automatic": the Tap action's icon
@@ -53,7 +54,21 @@ function ns.SetGestureAction(index, mode, action)
 	if not gesture then
 		return;
 	end
-	gesture[mode] = action;
+	if mode == "trigger" then
+		-- Its bound buttons hold the Tap being replaced, or an earlier one not replaced yet: the new Tap goes
+		-- there (GestureSlots.lua).
+		local olds = {};
+		if gesture.trigger then
+			table.insert(olds, gesture.trigger);
+		end
+		if gesture.previousTrigger then
+			table.insert(olds, gesture.previousTrigger);
+		end
+		gesture.trigger = action;
+		Engine.ReplaceTapOnBoundSlots(gesture, olds);
+	else
+		gesture[mode] = action;
+	end
 	ns.Publish();
 end
 
@@ -66,7 +81,7 @@ function ns.SetGestureNameIcon(index, name, icon)
 	name = name and strtrim(name) or "";
 	gesture.name = name ~= "" and TruncateUTF8(name, NAME_LENGTH) or nil;
 	gesture.icon = (icon and icon ~= QUESTION_MARK_ICON) and icon or nil;
-	ns.RefreshCrossbarLabels();
+	Engine.RefreshCrossbarLabels();
 	if ns.OnPublished then
 		ns.OnPublished();
 	end

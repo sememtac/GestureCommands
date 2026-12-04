@@ -155,20 +155,37 @@ function M.new()
 		return bars
 	end
 
-	-- A simplified SecureActionButton_OnClick: casts the "*type" virtual button, else the slot's action. A
-	-- mouse click acts on release, whatever useOnKeyDown says (isSecureMousePress there).
+	-- A crossbar button's click, as Blizzard's code does it (GamepadActionBarStandardButtonMixin:
+	-- TriggerSecureClick -> SecureActionButton_OnClick, SecureTemplates.lua): a press of the controller button
+	-- is a key press, a mouse click isn't (and acts on release). The click acts on press when useOnKeyDown (or
+	-- the slot is a press-hold-release spell), else on release; it casts the "*type" virtual button, else the
+	-- slot's action (UseAction). A release that doesn't click calls the button's typerelease, "actionrelease"
+	-- (ReleaseAction), when Press and Hold Casting (CVar ActionButtonUseKeyHeldSpell) is on. With that on,
+	-- UseAction from a key press holds the slot - the game casts it again and again - until ReleaseAction;
+	-- world.held[slot] is that state ("cast indefinitely since there's no release to stop it").
+	world.pressAndHoldCVar = false
+	world.held = {}
 	function world.blizzardOnClick(btn, button, down, isMouse)
+		local isKeyPress = not isMouse
+		local pressAndHoldAction = btn.attrs.pressAndHoldAction
 		local useOnKeyDown = btn.attrs.useOnKeyDown
 		if useOnKeyDown == nil then useOnKeyDown = world.useKeyDownCVar end
-		if isMouse then useOnKeyDown = false end
-		if not ((down and useOnKeyDown) or (not down and not useOnKeyDown)) then return end
-		local suffix = (button == "LeftButton") and "1" or ("-" .. button)
-		local t = btn.attrs["*type" .. suffix]
-		if t then
-			world.casts[#world.casts + 1] = t .. ":" .. tostring(btn.attrs["*" .. t .. suffix])
-		else
-			local a = world.actions[btn.id]
-			if a then world.casts[#world.casts + 1] = "slot:" .. a[1] .. ":" .. tostring(a[2]) end
+		useOnKeyDown = isKeyPress and (useOnKeyDown or pressAndHoldAction)
+		local clickAction = (down and useOnKeyDown) or (not down and not useOnKeyDown)
+		if clickAction then
+			local suffix = (button == "LeftButton") and "1" or ("-" .. button)
+			local t = btn.attrs["*type" .. suffix]
+			if t then
+				world.casts[#world.casts + 1] = t .. ":" .. tostring(btn.attrs["*" .. t .. suffix])
+			else
+				local a = world.actions[btn.id]
+				if a then
+					world.casts[#world.casts + 1] = "slot:" .. a[1] .. ":" .. tostring(a[2])
+					if down and isKeyPress and world.pressAndHoldCVar then world.held[btn.id] = true end
+				end
+			end
+		elseif not down and (pressAndHoldAction or world.pressAndHoldCVar) then
+			world.held[btn.id] = nil
 		end
 	end
 	function world.click(btn, button, down, isMouse)

@@ -179,8 +179,8 @@ for k, v in pairs({
 	conflicts = {},
 	DB = function() return db end,
 	GetHoldTicks = function() return db.holdTicks or 3 end,
-	MIN_HOLD_TICKS = 2, MAX_HOLD_TICKS = 10, MAX_HOLD2_TICKS = 20,
-	GetHold2Ticks = function() return math.max(db.hold2Ticks or 7, (db.holdTicks or 3) + 2) end, -- as the real one
+	MIN_HOLD_TICKS = 2, MAX_HOLD_TICKS = 10, MAX_HOLD2_TICKS = 20, MIN_HOLD_GAP = 2,
+	GetHold2Ticks = function() return math.max(db.hold2Ticks or 7, (db.holdTicks or 3) + ns.MIN_HOLD_GAP) end, -- as the real one
 	IsTotemCommandsActive = function() return TOTEM_ACTIVE == true end,
 	SwitchFromTotemCommands = function() SWITCH_CALLS = (SWITCH_CALLS or 0) + 1; TOTEM_ACTIVE = false; return 1 end,
 	Print = function(m) calls[#calls + 1] = "print:" .. m end,
@@ -282,7 +282,7 @@ check(not picker:IsShown(), "picker closes after choosing")
 check(slots.trigger.locked and not picker.cells[3].locked, "highlight back on the slot")
 check(bound(), "still bound with the window open")
 
--- Hold slot: macros tab excludes the gestures' own macros.
+-- Hold slot: the Macros tab offers all your macros - one a gesture made before 0.10 (gesture.macro) too.
 db.gestures[1].macro = "Totems"
 ns.Nav.Select(slots.hold)
 press("A")
@@ -508,6 +508,12 @@ holdSlider.Slider:SetValue(6)
 check(db.holdTicks == 6 and longSlider.Slider:GetValue() == 8 and db.hold2Ticks == 6, "a longer hold pushes the long hold along (shown, not saved)")
 holdSlider.Slider:SetValue(4.4)
 check(db.holdTicks == 4, "a drag between ticks saves whole ticks")
+GameTooltip.lines = {}
+slots.hold.scripts.OnEnter(slots.hold)
+check(GameTooltip.lines[1] and GameTooltip.lines[1]:find("~0.8 s", 1, true), "the Hold box's tooltip gives the hold as set (" .. tostring(GameTooltip.lines[1]) .. ")")
+GameTooltip.lines = {}
+slots.long.scripts.OnEnter(slots.long)
+check(GameTooltip.lines[1] and GameTooltip.lines[1]:find("~1.2 s", 1, true), "...and the Long hold box's, the long hold (" .. tostring(GameTooltip.lines[1]) .. ")")
 local arrows, thumbs = 0, 0
 for _, c in ipairs(frame:GetNavControls()) do
 	if c == holdSlider.Back or c == holdSlider.Forward or c == longSlider.Back or c == longSlider.Forward then arrows = arrows + 1 end

@@ -14,7 +14,7 @@ local function RemoveOldGestureMacros()
 		return false;
 	end
 	local removed = 0;
-	for index, gesture in ipairs(ns.DB().gestures) do
+	for _, gesture in ipairs(ns.DB().gestures) do
 		local name, trigger = gesture.macro, gesture.trigger;
 		gesture.macro = nil;
 		local macroIndex = name and GetMacroIndexByName(name);
@@ -26,11 +26,7 @@ local function RemoveOldGestureMacros()
 				local kept = false;
 				for slot = 1, Engine.MAX_ACTION_SLOT do
 					if GetActionInfo(slot) == "macro" and Engine.GetSlotActionText(slot) == name then
-						if ns.PickupGesture(index) and GetCursorInfo() then
-							(C_ActionBar.PutActionInSlot or PlaceAction)(slot);
-						end
-						ClearCursor();
-						if Engine.SlotHoldsTrigger(slot, trigger) then
+						if Engine.PlaceOnSlot(trigger, slot) then
 							Engine.BindGestureSlot(gesture, slot);
 						end
 						-- Still the macro: the Tap couldn't go there (e.g. an item not in the bags). Keep it.

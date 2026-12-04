@@ -49,7 +49,7 @@ ns.Nav.OnInput("DOWN"); check(at() == "r3c3", "skips a hidden control")
 ns.Nav.OnInput("DOWN"); check(at() == "wide", "down to the wide button below")
 ns.Nav.OnInput("UP"); check(at() == "r3c2", "up from the wide button lands on the nearest column")
 ns.Nav.OnInput("A"); check(grid[8].clicked == 1, "A clicks")
-ns.Nav.OnInput("B"); check(panel.hidden, "B hides a panel without OnNavBack")
+ns.Nav.OnInput("B"); check(panel.hidden, "B hides a panel without a SmartNavigationCloseHandler")
 ns.Nav.modes.own.Close(panel)
 
 -- ---- rows: tabs 80 apart over a grid of cells 40 apart, the first grid row just under the tabs ----------

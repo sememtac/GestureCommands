@@ -17,8 +17,8 @@ end
 
 local function SetHold2Ticks(arg)
 	local ticks = tonumber(arg);
-	if ticks < ns.GetHoldTicks() + 2 or ticks > MAX_HOLD2_TICKS then
-		ns.Print(("hold2 must be %d to %d ticks."):format(ns.GetHoldTicks() + 2, MAX_HOLD2_TICKS));
+	if ticks < ns.GetHoldTicks() + ns.MIN_HOLD_GAP or ticks > MAX_HOLD2_TICKS then
+		ns.Print(("hold2 must be %d to %d ticks."):format(ns.GetHoldTicks() + ns.MIN_HOLD_GAP, MAX_HOLD2_TICKS));
 		return false;
 	end
 	ns.DB().hold2Ticks = ticks;

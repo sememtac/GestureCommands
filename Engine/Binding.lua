@@ -7,7 +7,7 @@
 
 local _, ns = ...;
 local Engine = ns.Engine;
-local header = ns.header;
+local header = Engine.header;
 
 -- Puts the gesture's Tap action on the cursor so it can be dropped on a crossbar slot.
 function ns.PickupGesture(index)
@@ -100,23 +100,22 @@ function ns.StartPlacing(index)
 end
 
 -- Called by the feedback poll (Feedback.lua) when the secure hook has reported a slot.
-function ns.FinishPlacing(slot)
+function Engine.FinishPlacing(slot)
 	local index = placing and placing.index;
 	local gesture = index and ns.DB().gestures[index];
 	placing = nil;
 	header:SetAttribute("placeSlot", nil);
 	NotifyPlacing();
-	if not (gesture and ns.PickupGesture(index)) then
+	if not (gesture and gesture.trigger) then
 		return;
 	end
-	(C_ActionBar.PutActionInSlot or PlaceAction)(slot);
-	ClearCursor();
-	if Engine.SlotHoldsTrigger(slot, gesture.trigger) then
+	local placed, message = Engine.PlaceOnSlot(gesture.trigger, slot);
+	if placed then
 		Engine.BindGestureSlot(gesture, slot);
 		ns.Publish();
 		UIErrorsFrame:AddMessage(("%s placed"):format(ns.GetGestureName(gesture)), 0.2, 1, 0.6);
 		Engine.Rumble();
 	else
-		ns.Print("couldn't place the gesture on that slot.");
+		ns.Print(("couldn't place the gesture on that slot%s."):format(message and (": " .. message) or ""));
 	end
 end
