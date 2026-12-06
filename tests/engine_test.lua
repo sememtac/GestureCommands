@@ -98,6 +98,26 @@ function C_ActionBar.GetActionTexture(slot)
 	return MACROS[macroIndex(a.name) or 0] and MACROS[macroIndex(a.name)].icon
 end
 function C_ActionBar.UsesActionText(slot) local a = world.actions[slot]; return a ~= nil and a[1] == "macro" end
+-- Cooldowns as the game reports them: by spell (its name - casts go by name), item and action slot, each
+-- { start, length } while one runs. While addon restrictions are on (world.restricted), spell and slot cooldown
+-- times are secret to addon code; isActive never is. Duration objects are opaque: here, what they're of.
+world.spellCooldowns, world.itemCooldowns, world.slotCooldowns = {}, {}, {}
+local function spellKey(spell) return type(spell) == "number" and SPELLS[spell] or spell end
+local function cooldownInfo(cd)
+	local start, length = cd and cd[1] or 0, cd and cd[2] or 0
+	if world.restricted then start, length = W.secret(start), W.secret(length) end
+	return { startTime = start, duration = length, isEnabled = true, isActive = cd ~= nil, modRate = 1 }
+end
+function C_Spell.GetSpellCooldown(spell) return cooldownInfo(world.spellCooldowns[spellKey(spell)]) end
+function C_Spell.GetSpellCooldownDuration(spell) return { of = "spell:" .. tostring(spell) } end -- what it was asked for
+function C_Spell.GetSpellCharges() return nil end -- no spell here has charges
+function C_Spell.GetSpellChargeDuration(spell) return { of = "charges:" .. tostring(spellKey(spell)) } end
+function C_Item.GetItemCooldown(id) local cd = world.itemCooldowns[id]; if cd then return cd[1], cd[2], true end; return 0, 0, true end
+function C_ActionBar.GetActionCooldown(slot) return cooldownInfo(world.slotCooldowns[slot]) end
+function C_ActionBar.GetActionCooldownDuration(slot) return { of = "slot:" .. slot } end
+function C_ActionBar.GetActionCharges() return { isActive = false, maxCharges = 0, currentCharges = 0, cooldownStartTime = 0, cooldownDuration = 0, chargeModRate = 1 } end
+function C_ActionBar.GetActionChargeDuration(slot) return { of = "slotcharges:" .. slot } end
+function C_ActionBar.GetActionLossOfControlCooldownInfo() return { isActive = false, shouldReplaceNormalCooldown = false, startTime = 0, duration = 0, modRate = 1 } end
 function C_ActionBar.GetActionText(slot) local a = world.actions[slot]; return a and a.name end
 function GetActionText(slot) local a = world.actions[slot]; return a and a.name end
 function GetMacroItem() return nil end
@@ -426,6 +446,55 @@ click(B[1], "LeftButton", false); poll()
 check(B[1].icon.texture == 1403, "...and keeps it after the release")
 B[1].id = totemsSlot; blizzardUpdate(B[1])
 check(B[1].icon.texture == 136097, "...and paging back: the gesture's icon")
+
+-- Held, the button also shows the cooldown of the action that will cast - on its own cooldown widget, so the
+-- sweep and countdown look like Blizzard's - then its own again. A spell's comes as a duration object: while
+-- addon restrictions are on (combat) its times are secret, which the widget only takes from Blizzard's code.
+local cd = B[1].cooldown
+local function shows(widget)
+	local s = widget.shows
+	if not s then return nil end
+	if s.kind == "duration" then return s.duration.of end
+	if s.kind == "numbers" then return ("numbers:%s/%s"):format(tostring(s.start), tostring(s.length)) end
+	return s.kind
+end
+world.spellCooldowns["Healing Wave"] = { 100, 8 }           -- the Hold action, on cooldown
+world.slotCooldowns[B[1].id] = { 90, 30 }                   -- the Tap's own
+click(B[1], "LeftButton", true)
+for _ = 1, 4 do tick(); poll() end
+check(shows(cd) == "spell:Healing Wave" and shows(B[1].chargeCooldown) == "clear",
+	"hold armed: the button shows the Hold action's cooldown, by the name it's cast by (" .. tostring(shows(cd)) .. ")")
+cd:SetCooldown(90, 30)                                       -- Blizzard refreshing it (ACTIONBAR_UPDATE_COOLDOWN)
+check(shows(cd) == "spell:Healing Wave", "...even when Blizzard refreshes the button's cooldown mid-hold")
+for _ = 1, 4 do tick(); poll() end
+check(shows(cd) == "clear", "long hold armed: the Long hold action is ready - no cooldown on the button")
+click(B[1], "LeftButton", false); poll()
+check(shows(cd) == "slot:" .. B[1].id and shows(B[1].chargeCooldown) == "clear", "released: the Tap's own cooldown again")
+world.slotCooldowns[B[1].id] = nil
+click(B[1], "LeftButton", true); for _ = 1, 4 do tick(); poll() end
+click(B[1], "LeftButton", false); poll()
+check(shows(cd) == "clear", "...or none, when the Tap's is ready")
+world.restricted, world.combat = true, true
+click(B[1], "LeftButton", true); for _ = 1, 4 do tick(); poll() end
+check(shows(cd) == "spell:Healing Wave", "in combat, cooldown times secret to addons: the Hold action's cooldown still shows")
+click(B[1], "LeftButton", false); poll()
+world.restricted, world.combat = false, false
+call(ns.SetGestureAction, 1, "hold", { kind = "item", id = 5512 })
+world.itemCooldowns[5512] = { 50, 120 }
+click(B[1], "LeftButton", true); for _ = 1, 4 do tick(); poll() end
+check(shows(cd) == "numbers:50/120", "an item Hold: its cooldown")
+click(B[1], "LeftButton", false); poll()
+call(ns.SetGestureAction, 1, "hold", { kind = "macro", name = "Bolt" })
+world.spellCooldowns["Lightning Bolt"] = { 120, 3 }
+click(B[1], "LeftButton", true); for _ = 1, 4 do tick(); poll() end
+check(shows(cd) == "spell:Lightning Bolt", "a macro Hold: the cooldown of the spell it shows")
+click(B[1], "LeftButton", false); poll()
+call(ns.SetGestureAction, 1, "hold", { kind = "spell", id = 403, name = "Lightning Bolt" })
+click(B[1], "LeftButton", true); for _ = 1, 4 do tick(); poll() end
+check(shows(cd) == "spell:Lightning Bolt", "a ranked Hold spell: its cooldown by name - the rank the cast uses")
+click(B[1], "LeftButton", false); poll()
+call(ns.SetGestureAction, 1, "hold", { kind = "spell", id = 331 })
+world.spellCooldowns, world.itemCooldowns = {}, {}
 
 -- One of your macros as the Tap: on the crossbar it is the gesture, a tap runs the macro.
 MACROS[#MACROS + 1] = { name = "Heal", icon = 4003, body = "/cast Healing Wave" }; sortMacros()

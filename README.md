@@ -8,8 +8,8 @@ crossbar button, and when you press that button:
 | You do | You feel / see | On release |
 |---|---|---|
 | **Tap** | nothing | the slot does what it normally does |
-| **Hold** (~0.6 s) | a rumble; the button shows the Hold action's icon, and "Release for …" | casts your **Hold** action |
-| **Keep holding** (~1.4 s) | a double rumble; the button shows the Long hold action's icon | casts your **Long hold** action |
+| **Hold** (~0.6 s) | a rumble; the button shows the Hold action's icon and cooldown, and "Release for …" | casts your **Hold** action |
+| **Keep holding** (~1.4 s) | a double rumble; the button shows the Long hold action's icon and cooldown | casts your **Long hold** action |
 
 Hold actions can be **spells, items, toys, mounts or macros**. Nothing is cast until you let go, so you can
 hold past a stage you don't want, and a stage you leave empty is simply skipped. The slot keeps its own

@@ -142,6 +142,9 @@ function M.new()
 				nextID = nextID + 1
 				b.icon = b:CreateTexture()
 				b.Name = b:CreateFontString()
+				-- The action's cooldown and its charges' (ActionButtonTemplate's cooldown widgets).
+				b.cooldown = W.CreateFrame("Cooldown", nil, b)
+				b.chargeCooldown = W.CreateFrame("Cooldown", nil, b)
 				if key ~= "possessBar" then b.attrs.type = "action"; b.attrs.useOnKeyDown = true end
 				bar.buttons[i] = b
 			end

@@ -55,6 +55,10 @@ For a Tap of each kind (spell, item, toy, mount, macro that casts a spell, macro
       it again and again, and letting go stops it; on a gesture's button a quick press casts the Tap once and a
       hold arms Hold / Long hold as usual - the Tap never repeats. With `/gestures debug`, each press prints
       one "down" and one "up". **verify**
+- [ ] While held, the button shows the Hold action's cooldown, then the Long hold action's (sweep and
+      countdown like any button; none when it's ready); on release, the button's own again. Out of combat, in
+      combat, and in an instance encounter if possible - there the game keeps cooldown times secret from
+      addons. Cast a spell mid-hold (global cooldown): the held action's cooldown stays. **verify**
 - [ ] While held, the button's icon is the Hold action's, then the Long hold action's; on release it's the
   gesture's own icon again (or the slot's, for a gesture without one). Also in combat, and after letting go
   following a bar or page switch. **verify**

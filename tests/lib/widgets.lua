@@ -221,9 +221,27 @@ function SliderWithSteppers:SetEnabled(enabled)
 	if enabled then self:UpdateStepperStates() else self.Back:SetEnabled(false); self.Forward:SetEnabled(false) end
 end
 
+-- Secret values: what the game hands addon code instead of some numbers while addon restrictions are on
+-- (combat, encounters...). Addon code may pass them only to APIs that take them; W.secret wraps a number.
+local SECRET = {}
+function W.secret(value) return setmetatable({ value = value }, SECRET) end
+function W.isSecret(value) return getmetatable(value) == SECRET end
+
+-- Cooldown: what it shows - { kind = "clear" }, { kind = "numbers", start, length } or { kind = "duration",
+-- duration }. SetCooldown refuses a secret value from addon code (its SecretArguments: AllowedWhenUntainted).
+local Cooldown = setmetatable({}, { __index = Frame })
+function Cooldown:SetCooldown(start, length)
+	if (W.isSecret(start) or W.isSecret(length)) and not W.inSecure then
+		error("Cooldown:SetCooldown: secret value from addon code", 2)
+	end
+	self.shows = { kind = "numbers", start = start, length = length }
+end
+function Cooldown:Clear() self.shows = { kind = "clear" } end
+function Cooldown:SetCooldownFromDurationObject(duration) self.shows = { kind = "duration", duration = duration } end
+
 local CLASSES = { Texture = Texture, FontString = FontString, MaskTexture = MaskTexture, Frame = Frame, Button = Button,
 	CheckButton = CheckButton, EditBox = EditBox, InputIcon = InputIcon, ScrollFrame = ScrollFrame, ScrollBar = ScrollBar,
-	Slider = Slider, SliderWithSteppers = SliderWithSteppers }
+	Slider = Slider, SliderWithSteppers = SliderWithSteppers, Cooldown = Cooldown }
 
 local function new(kind, parent, class)
 	local o = { kind = kind, parent = parent, shown = true, scripts = {}, attrs = {}, events = {}, enabled = true, checked = false }

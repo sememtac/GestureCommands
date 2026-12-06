@@ -9,6 +9,7 @@
 --   Pickup(action)        -> true, or false and a message; puts the action on the cursor
 --   IsAvailable(action)   -> whether it still exists for this character (optional; default yes)
 --   Shows(action)         -> the spell or item action it stands for, if any (optional)
+--   Cooldowns(action)     -> its cooldowns, for a cooldown widget (see SpellCooldowns below); nil if none
 --   canTap                -> it can be a gesture's Tap
 --   SlotHolds(action, slot, context) -> whether an action slot (Engine.ReadSlot) holds it, for a Tap: a
 --                            gesture is on the slots it was bound to while they still hold its Tap.
@@ -18,6 +19,26 @@ local _, ns = ...;
 local Engine = ns.Engine;
 
 local KINDS = {};
+
+-- Cooldowns, for showing on a button's cooldown widgets. A spell's: { active, duration, chargesActive,
+-- chargeDuration } - duration objects, opaque: while addon restrictions are on (combat, encounters) the game
+-- keeps cooldown times secret from addons, and only a duration object can carry them to a widget. The
+-- `active` flags are never secret. An item's: { active, start, length }, in plain numbers.
+local function SpellCooldowns(spell)
+	local info = C_Spell.GetSpellCooldown(spell);
+	local charges = C_Spell.GetSpellCharges(spell);
+	return {
+		active = info ~= nil and info.isActive == true,
+		duration = C_Spell.GetSpellCooldownDuration(spell),
+		chargesActive = charges ~= nil and charges.isActive == true,
+		chargeDuration = charges and C_Spell.GetSpellChargeDuration(spell) or nil,
+	};
+end
+
+local function ItemCooldowns(itemID)
+	local start, length, enabled = C_Item.GetItemCooldown(itemID);
+	return { active = (enabled and start and start > 0 and length and length > 0) and true or false, start = start, length = length };
+end
 Engine.ActionKinds = KINDS;
 
 local function Register(name, kind)
@@ -33,6 +54,10 @@ Register("spell", {
 		-- By name, so a ranked spell always casts the highest rank the character knows.
 		local name = C_Spell.GetSpellName(action.id) or action.name;
 		return "spell", "spell", name or action.id;
+	end,
+	Cooldowns = function(action)
+		-- By name too: the rank the cast uses.
+		return SpellCooldowns(C_Spell.GetSpellName(action.id) or action.name or action.id);
 	end,
 	Pickup = function(action)
 		-- The highest rank the character knows.
@@ -63,6 +88,9 @@ Register("item", {
 	CastSpec = function(action)
 		return "item", "item", "item:" .. action.id;
 	end,
+	Cooldowns = function(action)
+		return ItemCooldowns(action.id);
+	end,
 	Pickup = function(action)
 		C_Item.PickupItem(action.id);
 		return true;
@@ -80,6 +108,9 @@ Register("toy", {
 	Display = ItemDisplay,
 	CastSpec = function(action)
 		return "toy", "toy", action.id;
+	end,
+	Cooldowns = function(action)
+		return ItemCooldowns(action.id);
 	end,
 	Pickup = function(action)
 		C_ToyBox.PickupToyBoxItem(action.id);
@@ -104,6 +135,10 @@ Register("mount", {
 		if spellID then
 			return "spell", "spell", spellID;
 		end
+	end,
+	Cooldowns = function(action)
+		local _, spellID = C_MountJournal.GetMountInfoByID(action.id);
+		return spellID and SpellCooldowns(spellID) or nil;
 	end,
 	Pickup = function(action)
 		-- The mount journal picks up by list position; the mount's spell if it's filtered out of the list.
@@ -144,6 +179,16 @@ Register("macro", {
 	end,
 	CastSpec = function(action)
 		return "macro", "macro", action.name;
+	end,
+	-- What it shows: the spell's (by name) or the item's.
+	Cooldowns = function(action)
+		local shown = Engine.ResolveShown(action);
+		if shown and shown.kind == "spell" then
+			return SpellCooldowns(shown.name or shown.id);
+		elseif shown and shown.kind == "item" then
+			return ItemCooldowns(shown.id);
+		end
+		return nil;
 	end,
 	Pickup = function(action)
 		local index = MacroIndex(action.name);
@@ -199,6 +244,11 @@ function Engine.GetCastSpec(action)
 		return kind.CastSpec(action);
 	end
 	return nil;
+end
+
+function Engine.GetActionCooldowns(action)
+	local kind = action and KINDS[action.kind];
+	return kind and kind.Cooldowns and kind.Cooldowns(action) or nil;
 end
 
 function Engine.IsAvailable(action)

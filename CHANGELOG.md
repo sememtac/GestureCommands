@@ -1,5 +1,11 @@
 # Gesture Commands
 
+## 1.3.1
+
+- While you hold a gesture, its button shows the cooldown of the action that will cast as well as its icon -
+  the Hold action's, then the Long hold action's - so you can see whether it's ready. Then the button's own
+  again when you let go.
+
 ## 1.3.0
 
 - Changing a gesture's Tap puts the new one on the crossbar buttons the gesture is bound to, so it stays
